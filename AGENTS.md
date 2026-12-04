@@ -1,0 +1,25 @@
+# MK COFFEE engineering rules
+
+## Task workflow
+
+- Before starting each task, read this file and `docs/IMPLEMENTATION_STATUS.md`. Inspect the repository, its existing implementation, and its working tree before making changes.
+- Deliver complete, functional features within the requested phase. Preserve existing behavior unless the task calls for a change.
+- Update `docs/IMPLEMENTATION_STATUS.md` after each task with the implementation state, verification results, and outstanding limitations. Record permanent engineering rules and architectural decisions in this file.
+- Create meaningful Git commits and prepare a pull request when the environment supports it. Never merge a pull request automatically.
+
+## Architecture and compatibility
+
+- Preserve `MK COFFEE.html` as the original legacy business reference when it is available. Keep application changes in implementation files.
+- Keep the application free of external runtime network dependencies. Build-time dependency retrieval and GitHub Actions are separate from application runtime.
+- Maintain Windows and Android compatibility. When the execution environment cannot build a supported Windows or Android binary, configure GitHub Actions to build it using the project's actual toolchain.
+
+## Security
+
+- Preserve encryption at rest wherever encrypted storage is used. Never silently replace encrypted storage with plaintext, including through a fallback or migration.
+- Keep passwords, encryption keys, credentials, and business data out of commits, logs, tests, build artifacts, and public reports. Use synthetic data for verification.
+
+## Coding and verification
+
+- Follow existing code and tooling conventions. Reuse existing logic where it preserves correctness, and avoid unrelated changes.
+- Run relevant tests, linting, type checking, and builds. Fix discovered regressions before completing the task.
+- Report failed checks, environment limitations, incomplete functionality, and unverified platform builds. Claim verification only for checks actually performed successfully.
