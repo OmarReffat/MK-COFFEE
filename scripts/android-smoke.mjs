@@ -6,13 +6,13 @@ import process from 'node:process'
 const app = 'com.mkcoffee.pos'
 const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8', timeout: 30_000 }).trim()
 
-async function until(read) {
+async function until(read, description) {
   for (let attempt = 0; attempt < 60; attempt++) {
     const result = await read()
     if (result) return result
     await delay(500)
   }
-  throw new Error('Timed out waiting for Android startup or navigation')
+  throw new Error('Timed out waiting for ' + description)
 }
 
 assert.ok(process.argv[2], 'Pass the signed debug APK path')
@@ -20,6 +20,7 @@ adb('install', process.argv[2])
 adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'enable')
 adb('shell', 'svc', 'wifi', 'disable')
 adb('shell', 'svc', 'data', 'disable')
+assert.equal(adb('shell', 'settings', 'get', 'global', 'airplane_mode_on'), '1')
 adb('shell', 'am', 'force-stop', app)
 assert.match(adb('shell', 'am', 'start', '-W', '-n', `${app}/.MainActivity`), /Status: ok/)
 const pid = adb('shell', 'pidof', app)
@@ -36,7 +37,7 @@ try {
     } catch {
       return undefined
     }
-  })
+  }, 'the packaged Android WebView')
 
   socket = new WebSocket(target.webSocketDebuggerUrl)
   await new Promise((resolve, reject) => {
@@ -75,21 +76,33 @@ try {
 
   await send('Network.enable')
   await send('Page.reload', { ignoreCache: true })
-  await until(() => evaluate("document.querySelector('h1')?.textContent === 'الرئيسية'"))
+  await until(() => evaluate("document.querySelector('h1')?.textContent === 'الرئيسية'"), 'the home screen')
   assert.equal(await evaluate("document.documentElement.dir"), 'rtl')
   assert.equal(await evaluate("document.documentElement.scrollWidth === innerWidth"), true)
-  assert.ok(await evaluate("Number(navigator.userAgent.split('Chrome/')[1]?.split('.')[0]) >= 111"))
-  const { x, y } = await evaluate(`(() => {
-    const link = document.querySelector('main a[href="#/pos"]')
-    const box = link.getBoundingClientRect()
-    return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
-  })()`)
-  assert.ok(x > 0 && y > 0)
-  await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 })
-  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 })
-  await until(() => evaluate("location.hash === '#/pos'"))
+  const webViewVersion = await evaluate("Number(navigator.userAgent.split('Chrome/')[1]?.split('.')[0])")
+  assert.ok(webViewVersion >= 111)
+  process.stdout.write(`Android WebView Chromium major ${webViewVersion}\n`)
+
+  async function tap(selector) {
+    const { x, y, visible } = await evaluate(`(() => {
+      const element = document.querySelector(${JSON.stringify(selector)})
+      const box = element.getBoundingClientRect()
+      return {
+        x: box.x + box.width / 2,
+        y: box.y + box.height / 2,
+        visible: box.top >= 0 && box.bottom <= innerHeight && box.width >= 44 && box.height >= 44,
+      }
+    })()`)
+    assert.ok(visible, 'Expected a visible, touch-sized navigation control')
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 })
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 })
+  }
+  await tap('button[aria-label="قائمة التنقل"]')
+  await until(() => evaluate("document.querySelector('button[aria-label=\"قائمة التنقل\"]').getAttribute('aria-expanded') === 'true'"), 'the mobile menu')
+  await tap('nav a[href="#/pos"]')
+  await until(() => evaluate("location.hash === '#/pos'"), 'the POS route')
   adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
-  await until(() => evaluate("document.querySelector('h1')?.textContent === 'الرئيسية'"))
+  await until(() => evaluate("document.querySelector('h1')?.textContent === 'الرئيسية'"), 'the home screen')
   const origin = await evaluate('location.origin')
   assert.ok(requests.length > 0, 'Expected WebView resource requests')
   assert.ok(requests.every((url) => url.startsWith(origin + '/') || url.startsWith('data:')))
