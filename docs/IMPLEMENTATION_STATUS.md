@@ -11,7 +11,7 @@
 
 ## Verification
 
-Frontend dependency installation, strict type checking, linting, Vitest, and the production build passed locally. Linux Rust checks require native GLib and WebKitGTK development libraries. Consult PR #1 for native build results and any pending jobs.
+Frontend dependency installation, strict type checking, linting, three Vitest tests, and the production build passed locally. Headless Chromium verified the production shell at 1280, 390, and 320 pixels, including RTL, responsive navigation, route reloads, and Cairo font loading under the production content security policy. No external requests were observed. Local Linux Rust check and test attempts stopped at missing GLib development metadata. Consult PR #1 for native build results.
 
 ## Repository baseline
 
