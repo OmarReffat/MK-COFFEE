@@ -1,0 +1,1279 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#251812">
+  <title>MK COFFEE | مكانك للقهوة والبن</title>
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- Font Awesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  
+  <!-- Google Fonts - Cairo -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;600;700;800;900&display=swap" rel="stylesheet">
+  
+  <!-- Vue.js 3 -->
+  <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            mk: {
+              bg: '#f5f1eb',
+              dark: '#251812',
+              brown: '#563626',
+              lightBrown: '#65432f',
+              gold: '#c89b55',
+              card: '#ffffff',
+              muted: '#796e65',
+              line: '#e8dfd5',
+              green: '#28734b',
+              red: '#a43b32'
+            }
+          },
+          fontFamily: {
+            cairo: ['Cairo', 'sans-serif']
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    body {
+      font-family: 'Cairo', sans-serif;
+      background-color: #f5f1eb;
+      color: #2d211b;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+    
+    .touch-btn {
+      transition: transform 0.08s ease, background-color 0.15s ease;
+    }
+    .touch-btn:active {
+      transform: scale(0.96);
+    }
+    
+    /* Hide scrollbar */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    input[type=number]::-webkit-inner-spin-button, 
+    input[type=number]::-webkit-outer-spin-button { 
+      -webkit-appearance: none; 
+      margin: 0; 
+    }
+
+    @media print {
+      body * {
+        visibility: hidden;
+      }
+      #printable-receipt, #printable-receipt * {
+        visibility: visible;
+      }
+      #printable-receipt {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        background: white !important;
+        color: black !important;
+        padding: 15px;
+      }
+    }
+  </style>
+</head>
+<body class="bg-mk-bg text-mk-dark min-h-screen pb-16 md:pb-6 font-cairo antialiased">
+
+  <div id="app" class="max-w-4xl mx-auto min-h-screen flex flex-col">
+
+    <!-- HEADER BAR -->
+    <header class="bg-gradient-to-r from-mk-dark via-mk-brown to-mk-lightBrown text-white px-4 py-3 sticky top-0 z-40 shadow-md">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-10 h-10 rounded-xl bg-mk-gold flex items-center justify-center text-mk-dark font-black text-xl shadow-inner">
+            <i class="fa-solid fa-mug-hot"></i>
+          </div>
+          <div>
+            <h1 class="text-lg font-black tracking-wide leading-tight">MK COFFEE</h1>
+            <p class="text-[11px] text-amber-200 font-medium">مكانك للقهوة والبن · قهوة تجمعنا</p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <span class="text-[11px] px-2.5 py-1 rounded-full bg-white/10 text-emerald-200 border border-white/10 font-bold flex items-center gap-1">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+            <span>{{ saveStatusText }}</span>
+          </span>
+        </div>
+      </div>
+    </header>
+
+    <!-- NAVIGATION TABS -->
+    <nav class="bg-white border-b border-mk-line sticky top-[62px] z-30 px-2 py-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar shadow-sm">
+      <button 
+        v-for="tab in tabs" 
+        :key="tab.id"
+        @click="currentTab = tab.id"
+        :class="[
+          'px-3.5 py-2 rounded-2xl text-xs font-bold whitespace-nowrap transition flex items-center gap-1.5 touch-btn',
+          currentTab === tab.id 
+            ? 'bg-mk-brown text-white shadow-md' 
+            : 'bg-stone-100 text-mk-dark hover:bg-stone-200'
+        ]"
+      >
+        <i :class="tab.icon"></i>
+        <span>{{ tab.name }}</span>
+        <span v-if="tab.id === 'tables' && openTablesCount > 0" class="px-1.5 py-0.2 text-[10px] bg-amber-500 text-white font-black rounded-full">
+          {{ openTablesCount }}
+        </span>
+      </button>
+    </nav>
+
+    <!-- MAIN BODY PANELS -->
+    <main class="flex-1 p-3 space-y-3">
+
+      <!-- 1. CASHIER / SALES TAB -->
+      <div v-show="currentTab === 'sales'" class="space-y-3">
+        
+        <!-- Order Type Selection Card -->
+        <div class="bg-white border border-mk-line rounded-2xl p-3 shadow-sm space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-bold text-mk-brown flex items-center gap-1.5">
+              <i class="fa-solid fa-receipt"></i>
+              <span>نوع الفاتورة والطلب الحالي</span>
+            </h2>
+            <span class="text-xs text-mk-muted font-bold">{{ todayDateStr }}</span>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <button 
+              @click="setMode('takeaway')"
+              :class="[
+                'p-3 rounded-xl border text-right transition flex items-center gap-3 touch-btn',
+                posMode === 'takeaway' 
+                  ? 'border-mk-brown bg-amber-50/80 ring-2 ring-mk-brown/30 font-bold' 
+                  : 'border-mk-line bg-white text-mk-muted'
+              ]"
+            >
+              <div class="w-9 h-9 rounded-lg bg-amber-100 text-mk-brown flex items-center justify-center text-lg">
+                <i class="fa-solid fa-bag-shopping"></i>
+              </div>
+              <div>
+                <b class="block text-sm text-mk-dark">🛍️ تيك أواي</b>
+                <small class="text-[10px] text-mk-muted">طلب خارجي مباشر</small>
+              </div>
+            </button>
+
+            <button 
+              @click="currentTab = 'tables'"
+              :class="[
+                'p-3 rounded-xl border text-right transition flex items-center gap-3 touch-btn',
+                posMode === 'table' 
+                  ? 'border-mk-brown bg-amber-50/80 ring-2 ring-mk-brown/30 font-bold' 
+                  : 'border-mk-line bg-white text-mk-muted'
+              ]"
+            >
+              <div class="w-9 h-9 rounded-lg bg-stone-100 text-mk-brown flex items-center justify-center text-lg">
+                <i class="fa-solid fa-chair"></i>
+              </div>
+              <div>
+                <b class="block text-sm text-mk-dark">🪑 {{ selectedTable ? 'ترابيزة ' + selectedTable : 'ترابيزة' }}</b>
+                <small class="text-[10px] text-mk-muted">{{ selectedTable ? 'محددة حالياً' : 'اضغط لاختيار رقم' }}</small>
+              </div>
+            </button>
+          </div>
+
+          <div class="bg-stone-50 border border-stone-200 rounded-xl px-3 py-2 text-center font-bold text-xs text-mk-brown">
+            الطلب الحالي: {{ posMode === 'takeaway' ? '🛍️ تيك أواي سفري' : '🪑 ترابيزة رقم ' + selectedTable }}
+          </div>
+        </div>
+
+        <!-- Drinks Grid & Search -->
+        <div class="bg-white border border-mk-line rounded-2xl p-3 shadow-sm space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-sm font-bold text-mk-dark flex items-center gap-1.5">
+              <i class="fa-solid fa-mug-saucer text-mk-brown"></i>
+              <span>قائمة المشروبات</span>
+            </h3>
+            <div class="relative w-40">
+              <input 
+                v-model="drinkSearch"
+                type="text"
+                placeholder="بحث سريع..."
+                class="w-full bg-stone-100 border border-stone-300 rounded-xl px-2.5 py-1 text-xs text-mk-dark focus:outline-none focus:border-mk-brown"
+              >
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            <button 
+              v-for="(drink, index) in filteredDrinks" 
+              :key="index"
+              @click="addDrinkToCart(drink)"
+              class="bg-stone-50 border border-mk-line hover:border-mk-brown p-2.5 rounded-xl text-right flex items-center justify-between touch-btn"
+            >
+              <div>
+                <span class="font-bold text-xs text-mk-dark block leading-tight">{{ drink.name }}</span>
+                <span class="text-[10px] text-mk-muted block mt-0.5">تكلفة: {{ formatCurrency(drink.cost || 0) }}</span>
+              </div>
+              <span class="font-black text-xs text-mk-brown bg-amber-100 px-2 py-1 rounded-lg whitespace-nowrap">
+                {{ formatCurrency(drink.price) }}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Current Order Cart Card -->
+        <div class="bg-white border border-mk-line rounded-2xl p-3 shadow-sm space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-bold text-mk-dark flex items-center gap-1.5">
+              <i class="fa-solid fa-cart-shopping text-mk-brown"></i>
+              <span>محتويات الفاتورة الحالية ({{ cartItems.length }})</span>
+            </h3>
+            <button v-if="cartItems.length" @click="clearCart" class="text-xs text-rose-600 hover:underline font-bold">تفريغ السلة</button>
+          </div>
+
+          <div v-if="cartItems.length === 0" class="text-center py-6 text-mk-muted text-xs">
+            الفاتورة فارغة — اضغط على أي مشروب أعلاه للإضافة.
+          </div>
+
+          <div v-else class="space-y-2 max-h-60 overflow-y-auto pr-1">
+            <div 
+              v-for="(item, idx) in cartItems" 
+              :key="idx"
+              class="bg-stone-50 p-2 rounded-xl border border-stone-200 flex items-center justify-between text-xs"
+            >
+              <div>
+                <span class="font-bold text-mk-dark block">{{ item.name }}</span>
+                <span class="text-[10px] text-mk-muted">{{ formatCurrency(item.price) }} × {{ item.qty }}</span>
+              </div>
+
+              <div class="flex items-center gap-3">
+                <div class="flex items-center bg-white rounded-lg border border-stone-300">
+                  <button @click="updateQty(idx, -1)" class="w-6 h-6 font-bold text-mk-dark flex items-center justify-center">-</button>
+                  <span class="w-6 text-center font-bold text-xs">{{ item.qty }}</span>
+                  <button @click="updateQty(idx, 1)" class="w-6 h-6 font-bold text-mk-dark flex items-center justify-center">+</button>
+                </div>
+                <span class="font-black text-mk-brown w-16 text-left">{{ formatCurrency(item.price * item.qty) }}</span>
+              </div>
+            </div>
+          </div>
+
+          <hr class="border-mk-line">
+
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-sm text-mk-dark">الإجمالي المطلوب:</span>
+            <span class="text-xl font-black text-mk-brown">{{ formatCurrency(cartTotal) }}</span>
+          </div>
+
+          <div>
+            <input 
+              v-model="orderNote"
+              type="text" 
+              placeholder="ملاحظات الطلب (مثال: سكر زيادة / بدون وش)..."
+              class="w-full bg-stone-50 border border-stone-300 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-mk-brown"
+            >
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+            <button 
+              v-if="posMode === 'table'"
+              @click="holdTableOrder"
+              class="bg-amber-600 hover:bg-amber-500 text-white font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 shadow touch-btn"
+            >
+              <i class="fa-solid fa-clock"></i>
+              <span>⏳ تعليق على الترابيزة (طلب مفتوح)</span>
+            </button>
+
+            <button 
+              @click="checkout"
+              :class="[
+                'bg-mk-brown hover:bg-mk-lightBrown text-white font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md touch-btn',
+                posMode === 'takeaway' ? 'col-span-2' : ''
+              ]"
+            >
+              <i class="fa-solid fa-circle-check"></i>
+              <span>✅ تحصيل وإغلاق الفاتورة</span>
+            </button>
+          </div>
+        </div>
+
+      </div>
+
+
+      <!-- 2. TABLES TAB -->
+      <div v-show="currentTab === 'tables'" class="space-y-3">
+        <div class="bg-white border border-mk-line rounded-2xl p-4 shadow-sm space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="text-base font-bold text-mk-dark">إدارة الترابيزات والقاعة (8 ترابيزات)</h2>
+              <p class="text-xs text-mk-muted">اضغط على الترابيزة لفتح طلب أو استكمال الحساب</p>
+            </div>
+            <button @click="setMode('takeaway')" class="bg-stone-100 text-mk-dark font-bold text-xs px-3 py-1.5 rounded-xl">🛍️ تيك أواي</button>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div 
+              v-for="tableNum in 8" 
+              :key="tableNum"
+              @click="selectTable(tableNum)"
+              :class="[
+                'p-4 rounded-2xl border text-center transition cursor-pointer flex flex-col justify-between h-28 touch-btn shadow-sm',
+                openTables[tableNum] 
+                  ? 'bg-amber-50 border-amber-500 ring-1 ring-amber-400' 
+                  : 'bg-white border-mk-line hover:border-mk-brown'
+              ]"
+            >
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-sm text-mk-dark">ترابيزة {{ tableNum }}</span>
+                <span 
+                  :class="[
+                    'w-2.5 h-2.5 rounded-full',
+                    openTables[tableNum] ? 'bg-amber-500 animate-pulse' : 'bg-emerald-500'
+                  ]"
+                ></span>
+              </div>
+
+              <div class="my-auto">
+                <div v-if="openTables[tableNum]">
+                  <span class="text-[10px] bg-amber-200 text-amber-900 px-2 py-0.5 rounded-full font-bold inline-block mb-1">طلب مفتوح</span>
+                  <span class="block text-base font-black text-mk-brown leading-none">
+                    {{ formatCurrency(getTableTotal(tableNum)) }}
+                  </span>
+                </div>
+                <div v-else class="text-xs text-emerald-600 font-bold">
+                  متاحة الآن
+                </div>
+              </div>
+
+              <div class="text-[10px] text-mk-muted font-bold pt-1 border-t border-stone-200">
+                {{ openTables[tableNum] ? 'فتح واستكمال الحساب' : 'فتح طلب جديد' }}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+
+      <!-- 3. BEANS CORNER TAB -->
+      <div v-show="currentTab === 'beans'" class="space-y-3">
+        <!-- Beans Selling Calculator Card -->
+        <div class="bg-white border border-mk-line rounded-2xl p-4 shadow-sm space-y-3">
+          <h2 class="text-base font-bold text-mk-brown flex items-center gap-2">
+            <i class="fa-solid fa-jar text-mk-gold"></i>
+            <span>بيع البن المحمص بالوزن والجرامات</span>
+          </h2>
+
+          <div class="space-y-3">
+            <div>
+              <label class="block text-xs font-bold text-mk-dark mb-1">اختر نوع البن المطلوب *</label>
+              <select v-model="selectedBeanIndex" class="w-full bg-stone-50 border border-stone-300 rounded-xl px-3 py-2 text-xs font-bold text-mk-dark focus:outline-none focus:border-mk-brown">
+                <option v-for="(b, idx) in beans" :key="idx" :value="idx">
+                  {{ b.name }} ({{ b.price }} ج.م / كيلو)
+                </option>
+              </select>
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-mk-dark mb-1">أوزان جاهزة سريعة:</label>
+              <div class="grid grid-cols-4 gap-2">
+                <button 
+                  v-for="w in [100, 250, 500, 1000]" 
+                  :key="w"
+                  @click="beanGrams = w"
+                  :class="[
+                    'py-2 rounded-xl text-xs font-bold border transition touch-btn',
+                    beanGrams === w ? 'bg-mk-brown text-white border-mk-brown' : 'bg-stone-50 text-mk-dark border-stone-300'
+                  ]"
+                >
+                  {{ w === 1000 ? '1 كيلو' : (w === 500 ? 'نصف كيلو' : (w === 250 ? 'ربع كيلو' : '100 جرام')) }}
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-mk-dark mb-1">أو اكتب الوزن بالجرام مخصص:</label>
+              <input 
+                v-model.number="beanGrams" 
+                type="number" 
+                min="1" 
+                placeholder="مثال: 250"
+                class="w-full bg-stone-50 border border-stone-300 rounded-xl px-3 py-2 text-sm font-bold text-mk-dark focus:outline-none focus:border-mk-brown"
+              >
+            </div>
+
+            <div class="bg-amber-50 border border-amber-200 p-3 rounded-xl flex items-center justify-between">
+              <div>
+                <span class="text-xs text-mk-muted block">المبلغ النهائي المطلوب:</span>
+                <span class="text-xl font-black text-mk-brown">{{ formatCurrency(calculatedBeanPrice) }}</span>
+              </div>
+              <div class="text-left text-xs">
+                <span class="text-mk-muted block">التكلفة التقديرية:</span>
+                <span class="font-bold text-emerald-700">{{ formatCurrency(calculatedBeanCost) }}</span>
+              </div>
+            </div>
+
+            <button 
+              @click="sellBeans"
+              class="w-full bg-mk-brown hover:bg-mk-lightBrown text-white font-bold py-3 rounded-xl text-xs flex items-center justify-center gap-2 shadow touch-btn"
+            >
+              <i class="fa-solid fa-circle-check"></i>
+              <span>✅ حفظ بيع البن واستخراج الفاتورة</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Bean Catalog Prices List -->
+        <div class="bg-white border border-mk-line rounded-2xl p-4 shadow-sm space-y-2">
+          <h3 class="text-xs font-bold text-mk-muted uppercase tracking-wider">قائمة أسعار البن بالكيلو</h3>
+          <div class="divide-y divide-stone-100">
+            <div v-for="b in beans" :key="b.name" class="py-2 flex items-center justify-between text-xs">
+              <span class="font-bold text-mk-dark">{{ b.name }}</span>
+              <span class="font-bold text-mk-brown">{{ formatCurrency(b.price) }} / كيلو</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+
+      <!-- 4. PURCHASES & EXPENSES TAB -->
+      <div v-show="currentTab === 'expenses'" class="space-y-3">
+        <!-- Add Expense Form -->
+        <div class="bg-white border border-mk-line rounded-2xl p-4 shadow-sm space-y-3">
+          <h2 class="text-base font-bold text-mk-dark flex items-center gap-2">
+            <i class="fa-solid fa-file-invoice-dollar text-rose-600"></i>
+            <span>تسجيل مشتريات ومصروفات اليوم</span>
+          </h2>
+
+          <form @submit.prevent="addExpense" class="space-y-2.5">
+            <div>
+              <label class="block text-xs font-bold text-mk-dark mb-1">بيان المشتريات / المصروف *</label>
+              <input 
+                v-model="expenseName" 
+                type="text" 
+                placeholder="مثال: شراء 5 كيلو لبن، سكر، صيانة" 
+                required
+                class="w-full bg-stone-50 border border-stone-300 rounded-xl px-3 py-2 text-xs text-mk-dark focus:outline-none focus:border-mk-brown"
+              >
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-mk-dark mb-1">المبلغ بالجنيه (ج.م) *</label>
+              <input 
+                v-model.number="expenseAmount" 
+                type="number" 
+                step="0.5" 
+                min="0.5" 
+                placeholder="0.00" 
+                required
+                class="w-full bg-stone-50 border border-stone-300 rounded-xl px-3 py-2 text-xs font-bold text-rose-600 focus:outline-none focus:border-mk-brown"
+              >
+            </div>
+
+            <button 
+              type="submit" 
+              class="w-full bg-mk-brown hover:bg-mk-lightBrown text-white font-bold py-2.5 rounded-xl text-xs shadow touch-btn flex items-center justify-center gap-2"
+            >
+              <i class="fa-solid fa-plus"></i>
+              <span>➕ حفظ وإضافة للمصروفات</span>
+            </button>
+          </form>
+        </div>
+
+        <!-- Today Expenses List -->
+        <div class="bg-white border border-mk-line rounded-2xl p-4 shadow-sm space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-bold text-mk-dark">سجل مشتريات اليوم</h3>
+            <span class="text-xs font-black text-rose-600 bg-rose-50 px-2.5 py-1 rounded-full border border-rose-200">
+              إجمالي: {{ formatCurrency(todayExpensesTotal) }}
+            </span>
+          </div>
+
+          <div v-if="todayExpenses.length === 0" class="text-center py-6 text-mk-muted text-xs">
+            لا توجد أي مشتريات أو مصاريف مسجلة اليوم.
+          </div>
+
+          <div v-else class="space-y-2 max-h-64 overflow-y-auto pr-1">
+            <div 
+              v-for="exp in todayExpenses" 
+              :key="exp.id"
+              class="bg-stone-50 p-2.5 rounded-xl border border-stone-200 flex items-center justify-between text-xs"
+            >
+              <div>
+                <span class="font-bold text-mk-dark block">{{ exp.name }}</span>
+                <span class="text-[10px] text-mk-muted">{{ exp.time }}</span>
+              </div>
+              <div class="flex items-center gap-3">
+                <span class="font-black text-rose-600">- {{ formatCurrency(exp.amount) }}</span>
+                <button @click="deleteExpense(exp.id)" class="text-stone-400 hover:text-rose-600 p-1">
+                  <i class="fa-solid fa-trash"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+
+      <!-- 5. REPORTS & NET PROFIT TAB -->
+      <div v-show="currentTab === 'reports'" class="space-y-3">
+        
+        <div class="bg-white border border-mk-line rounded-2xl p-4 shadow-sm flex items-center justify-between">
+          <div>
+            <h2 class="text-base font-bold text-mk-dark">تقرير اليوم والأرباح</h2>
+            <p class="text-xs text-mk-muted">حساب دقيق لصافي الربح بعد خصم التكاليف والمصاريف</p>
+          </div>
+          <input 
+            v-model="reportDate" 
+            type="date" 
+            class="bg-stone-100 border border-stone-300 rounded-xl px-2.5 py-1 text-xs font-bold text-mk-dark"
+          >
+        </div>
+
+        <!-- 4 Stat Cards Grid -->
+        <div class="grid grid-cols-2 gap-2.5">
+          
+          <div class="bg-white border border-mk-line p-3 rounded-2xl shadow-sm">
+            <span class="text-xs text-mk-muted block mb-1">إجمالي المبيعات</span>
+            <b class="text-lg font-black text-mk-dark block">{{ formatCurrency(reportMetrics.sales) }}</b>
+            <span class="text-[10px] text-mk-muted block mt-1">
+              مشروبات: {{ Math.round(reportMetrics.drinksSales) }} | بن: {{ Math.round(reportMetrics.beansSales) }}
+            </span>
+          </div>
+
+          <div class="bg-white border border-mk-line p-3 rounded-2xl shadow-sm">
+            <span class="text-xs text-mk-muted block mb-1">ربح الأصناف (بعد الخامات)</span>
+            <b class="text-lg font-black text-emerald-700 block">{{ formatCurrency(reportMetrics.grossProfit) }}</b>
+            <span class="text-[10px] text-mk-muted block mt-1">
+              تكلفة الخامات: {{ formatCurrency(reportMetrics.cogs) }}
+            </span>
+          </div>
+
+          <div class="bg-white border border-mk-line p-3 rounded-2xl shadow-sm">
+            <span class="text-xs text-mk-muted block mb-1">المشتريات والمصاريف</span>
+            <b class="text-lg font-black text-rose-600 block">{{ formatCurrency(reportMetrics.expenses) }}</b>
+            <span class="text-[10px] text-mk-muted block mt-1">
+              عدد الفواتير: {{ reportInvoices.length }}
+            </span>
+          </div>
+
+          <div 
+            :class="[
+              'p-3 rounded-2xl border shadow-sm',
+              reportMetrics.netProfit >= 0 ? 'bg-emerald-50 border-emerald-300 text-emerald-900' : 'bg-rose-50 border-rose-300 text-rose-900'
+            ]"
+          >
+            <span class="text-xs font-bold block mb-1">صافي الربح النهائي</span>
+            <b class="text-lg font-black block">{{ formatCurrency(reportMetrics.netProfit) }}</b>
+            <span class="text-[10px] block mt-1">ربح الأصناف - المصاريف</span>
+          </div>
+
+        </div>
+
+        <!-- WhatsApp Share Button -->
+        <button 
+          @click="sendWhatsAppReport"
+          class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 rounded-xl text-xs flex items-center justify-center gap-2 shadow-md touch-btn"
+        >
+          <i class="fa-brands fa-whatsapp text-lg"></i>
+          <span>📲 إرسال تقرير التقفيل عبر واتساب</span>
+        </button>
+
+        <!-- Invoices History List -->
+        <div class="bg-white border border-mk-line rounded-2xl p-4 shadow-sm space-y-3">
+          <h3 class="text-sm font-bold text-mk-dark">سجل الفواتير لتاريخ {{ reportDate }}</h3>
+
+          <div v-if="reportInvoices.length === 0" class="text-center py-6 text-mk-muted text-xs">
+            لا توجد فواتير مبيعات مسجلة لهذا التاريخ.
+          </div>
+
+          <div v-else class="space-y-2 max-h-72 overflow-y-auto pr-1">
+            <div 
+              v-for="inv in reportInvoices" 
+              :key="inv.id"
+              class="bg-stone-50 p-2.5 rounded-xl border border-stone-200 flex items-center justify-between text-xs"
+            >
+              <div>
+                <div class="flex items-center gap-1.5">
+                  <span class="font-bold text-mk-dark">
+                    {{ inv.mode === 'table' ? '🪑 ترابيزة ' + inv.table : (inv.mode === 'beans' ? '🫘 بيع بن' : '🛍️ تيك أواي') }}
+                  </span>
+                  <span class="text-[9px] bg-emerald-100 text-emerald-800 font-bold px-1.5 py-0.5 rounded">
+                    ربح: +{{ formatCurrency(inv.total - (inv.cost || 0)) }}
+                  </span>
+                </div>
+                <p class="text-[10px] text-mk-muted mt-0.5">
+                  {{ inv.time }} • {{ getInvoiceItemsSummary(inv) }}
+                </p>
+              </div>
+
+              <div class="flex items-center gap-2">
+                <span class="font-black text-mk-brown text-sm">{{ formatCurrency(inv.total) }}</span>
+                <button @click="printReceipt(inv)" class="text-stone-500 hover:text-mk-dark p-1">
+                  <i class="fa-solid fa-print"></i>
+                </button>
+                <button @click="deleteInvoice(inv.id)" class="text-stone-400 hover:text-rose-600 p-1">
+                  <i class="fa-solid fa-trash"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+
+      <!-- 6. MANAGE CATALOG & BACKUP TAB -->
+      <div v-show="currentTab === 'manage'" class="space-y-3">
+        <!-- Add Catalog Item Form -->
+        <div class="bg-white border border-mk-line rounded-2xl p-4 shadow-sm space-y-3">
+          <h2 class="text-base font-bold text-mk-dark">إضافة صنف جديد (مشروب / بن)</h2>
+
+          <form @submit.prevent="addCatalogItem" class="space-y-2.5">
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-xs font-bold text-mk-dark mb-1">النوع</label>
+                <select v-model="newItem.type" class="w-full bg-stone-50 border border-stone-300 rounded-xl px-2.5 py-2 text-xs font-bold">
+                  <option value="drink">مشروب (كوب)</option>
+                  <option value="bean">بن (سعر الكيلو)</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-mk-dark mb-1">اسم الصنف *</label>
+                <input v-model="newItem.name" type="text" placeholder="مثال: موكا مثلج" required class="w-full bg-stone-50 border border-stone-300 rounded-xl px-2.5 py-2 text-xs">
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-xs font-bold text-mk-dark mb-1">سعر البيع (ج.م) *</label>
+                <input v-model.number="newItem.price" type="number" step="0.5" required class="w-full bg-stone-50 border border-stone-300 rounded-xl px-2.5 py-2 text-xs font-bold text-mk-brown">
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-mk-dark mb-1">التكلفة التقديرية (ج.م)</label>
+                <input v-model.number="newItem.cost" type="number" step="0.5" required class="w-full bg-stone-50 border border-stone-300 rounded-xl px-2.5 py-2 text-xs font-bold text-emerald-700">
+              </div>
+            </div>
+
+            <button type="submit" class="w-full bg-mk-brown hover:bg-mk-lightBrown text-white font-bold py-2.5 rounded-xl text-xs shadow touch-btn">
+              💾 حفظ الصنف وإضافته بالقائمة
+            </button>
+          </form>
+        </div>
+
+        <!-- Inline Edit Catalog List -->
+        <div class="bg-white border border-mk-line rounded-2xl p-4 shadow-sm space-y-3">
+          <h3 class="text-sm font-bold text-mk-dark">تعديل أسعار وتكلفة الأصناف الحالية</h3>
+
+          <!-- Drinks Catalog Edit -->
+          <div>
+            <h4 class="text-xs font-bold text-mk-muted uppercase mb-2">المشروبات</h4>
+            <div class="space-y-1.5 max-h-60 overflow-y-auto pr-1">
+              <div v-for="(d, i) in drinks" :key="i" class="bg-stone-50 p-2 rounded-xl border border-stone-200 flex items-center justify-between text-xs gap-2">
+                <span class="font-bold text-mk-dark w-1/3 truncate">{{ d.name }}</span>
+                <div class="flex items-center gap-1 w-2/3">
+                  <input v-model.number="d.price" type="number" class="w-full bg-white border border-stone-300 rounded p-1 text-center font-bold text-mk-brown" title="سعر البيع">
+                  <input v-model.number="d.cost" type="number" class="w-full bg-white border border-stone-300 rounded p-1 text-center font-bold text-emerald-700" title="التكلفة">
+                  <button @click="deleteDrink(i)" class="text-rose-600 p-1"><i class="fa-solid fa-trash"></i></button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Beans Catalog Edit -->
+          <div class="pt-2 border-t border-stone-200">
+            <h4 class="text-xs font-bold text-mk-muted uppercase mb-2">أنواع البن (للكيلو)</h4>
+            <div class="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+              <div v-for="(b, i) in beans" :key="i" class="bg-stone-50 p-2 rounded-xl border border-stone-200 flex items-center justify-between text-xs gap-2">
+                <span class="font-bold text-mk-dark w-1/3 truncate">{{ b.name }}</span>
+                <div class="flex items-center gap-1 w-2/3">
+                  <input v-model.number="b.price" type="number" class="w-full bg-white border border-stone-300 rounded p-1 text-center font-bold text-mk-brown" title="سعر الكيلو">
+                  <input v-model.number="b.cost" type="number" class="w-full bg-white border border-stone-300 rounded p-1 text-center font-bold text-emerald-700" title="تكلفة الكيلو">
+                  <button @click="deleteBean(i)" class="text-rose-600 p-1"><i class="fa-solid fa-trash"></i></button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Backup & Reset Card -->
+        <div class="bg-white border border-mk-line rounded-2xl p-4 shadow-sm space-y-3">
+          <h3 class="text-sm font-bold text-mk-dark">النسخ الاحتياطي وإدارة البيانات</h3>
+          
+          <div class="grid grid-cols-2 gap-2">
+            <button @click="exportBackup" class="bg-stone-100 hover:bg-stone-200 text-mk-dark font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 border border-stone-300">
+              <i class="fa-solid fa-download"></i>
+              <span>تصدير نسخة (JSON)</span>
+            </button>
+
+            <label class="bg-stone-100 hover:bg-stone-200 text-mk-dark font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 border border-stone-300 cursor-pointer">
+              <i class="fa-solid fa-upload"></i>
+              <span>استعادة نسخة</span>
+              <input type="file" @change="importBackup" accept=".json" class="hidden">
+            </label>
+          </div>
+        </div>
+
+      </div>
+
+    </main>
+
+
+    <!-- RECEIPT MODAL FOR PRINTING -->
+    <div v-if="receiptModal.show" class="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+      <div id="printable-receipt" class="bg-white text-black rounded-2xl p-5 w-full max-w-sm shadow-2xl space-y-3 text-xs font-mono">
+        <div class="text-center border-b border-black pb-2">
+          <h3 class="font-black text-base uppercase">MK COFFEE</h3>
+          <p class="text-[10px]">مكانك للقهوة والبن</p>
+          <p class="text-[10px] mt-1">فاتورة رقم: {{ receiptModal.inv?.id }}</p>
+          <p class="text-[10px]">التاريخ: {{ receiptModal.inv?.date }} - {{ receiptModal.inv?.time }}</p>
+        </div>
+
+        <div>
+          <span class="font-bold block mb-1">
+            الطلب: {{ receiptModal.inv?.mode === 'table' ? 'ترابيزة ' + receiptModal.inv?.table : (receiptModal.inv?.mode === 'beans' ? 'بيع بن' : 'تيك أواي') }}
+          </span>
+          <div class="border-b border-black pb-2 space-y-1">
+            <div v-for="item in receiptModal.inv?.items" :key="item.name" class="flex justify-between">
+              <span>{{ item.qty }}x {{ item.name }}</span>
+              <span class="font-bold">{{ formatCurrency(item.price * item.qty) }}</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex justify-between text-sm font-black pt-1">
+          <span>الإجمالي المطلوب:</span>
+          <span>{{ formatCurrency(receiptModal.inv?.total) }}</span>
+        </div>
+
+        <div class="text-[10px] text-center pt-2 border-t border-black">
+          شكراً لزيارتكم MK COFFEE • قهوة تجمعنا
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 pt-2 no-print">
+          <button @click="triggerPrint" class="bg-black text-white py-2 rounded-xl font-bold">طباعة</button>
+          <button @click="receiptModal.show = false" class="bg-gray-200 text-black py-2 rounded-xl font-bold">إغلاق</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- TOAST NOTIFICATION -->
+    <transition name="fade">
+      <div v-if="toast.show" class="fixed bottom-16 left-1/2 -translate-x-1/2 z-50 bg-mk-dark text-white px-4 py-2 rounded-xl text-xs font-bold shadow-xl border border-mk-gold/40 flex items-center gap-2">
+        <i class="fa-solid fa-circle-check text-amber-400"></i>
+        <span>{{ toast.msg }}</span>
+      </div>
+    </transition>
+
+  </div>
+
+  <!-- VUE APP LOGIC -->
+  <script>
+    const { createApp, ref, computed, watch, onMounted } = Vue;
+
+    createApp({
+      setup() {
+        const currentTab = ref('sales');
+        const saveStatusText = ref('جاهز');
+
+        const tabs = [
+          { id: 'sales', name: 'الكاشير', icon: 'fa-solid fa-cash-register' },
+          { id: 'tables', name: 'الترابيزات', icon: 'fa-solid fa-chair' },
+          { id: 'beans', name: 'ركن البن', icon: 'fa-solid fa-jar' },
+          { id: 'expenses', name: 'المشتريات', icon: 'fa-solid fa-receipt' },
+          { id: 'reports', name: 'التقارير والأرباح', icon: 'fa-solid fa-chart-line' },
+          { id: 'manage', name: 'الأصناف والإدارة', icon: 'fa-solid fa-sliders' }
+        ];
+
+        // Default Drinks with realistic estimated COGS
+        const defaultDrinks = [
+          { name: 'قهوة تركي', price: 25, cost: 7 },
+          { name: 'قهوة دبل', price: 30, cost: 11 },
+          { name: 'قهوة فرنساوي', price: 30, cost: 10 },
+          { name: 'قهوة فليتر', price: 35, cost: 12 },
+          { name: 'نسكافيه بلاك', price: 25, cost: 7 },
+          { name: 'نسكافيه حليب', price: 35, cost: 12 },
+          { name: 'إسبريسو سنجل', price: 25, cost: 8 },
+          { name: 'إسبريسو دوبل', price: 35, cost: 14 },
+          { name: 'كابتشينو', price: 45, cost: 15 },
+          { name: 'لاتيه', price: 40, cost: 14 },
+          { name: 'أمريكانو كوفي', price: 30, cost: 9 },
+          { name: 'أمريكانو حليب', price: 35, cost: 12 },
+          { name: 'ميكاتو', price: 30, cost: 10 },
+          { name: 'فلات وايت', price: 30, cost: 12 },
+          { name: 'موكا', price: 45, cost: 16 },
+          { name: 'كورتادو', price: 40, cost: 13 },
+          { name: 'شاي', price: 10, cost: 2.5 },
+          { name: 'شاي حليب', price: 20, cost: 6 },
+          { name: 'شاي أعشاب', price: 20, cost: 5 },
+          { name: 'ينسون نعناع', price: 15, cost: 4 },
+          { name: 'كركديه', price: 15, cost: 4 },
+          { name: 'مياه معدنية', price: 10, cost: 5 }
+        ];
+
+        // Default Beans per Kilo
+        const defaultBeans = [
+          { name: 'بن المزاج', price: 720, cost: 480 },
+          { name: 'بن إسبريشال', price: 850, cost: 560 },
+          { name: 'بن MK', price: 880, cost: 580 },
+          { name: 'بن كوفي حليب', price: 800, cost: 520 },
+          { name: 'فلات وايت', price: 800, cost: 520 },
+          { name: 'إسبريسو', price: 800, cost: 520 }
+        ];
+
+        // Reactive DB loaded from LocalStorage
+        const storageKey = 'mkcoffee_db_v5';
+        const loadedData = JSON.parse(localStorage.getItem(storageKey) || '{}');
+
+        const drinks = ref(loadedData.drinks || defaultDrinks);
+        const beans = ref(loadedData.beans || defaultBeans);
+        const invoices = ref(loadedData.invoices || []);
+        const expenses = ref(loadedData.expenses || []);
+        const openTables = ref(loadedData.openTables || {});
+
+        // POS State
+        const posMode = ref('takeaway'); // 'takeaway' or 'table'
+        const selectedTable = ref(null);
+        const cartItems = ref([]);
+        const orderNote = ref('');
+        const drinkSearch = ref('');
+
+        // Beans Corner State
+        const selectedBeanIndex = ref(0);
+        const beanGrams = ref(250);
+
+        // Expense Form
+        const expenseName = ref('');
+        const expenseAmount = ref(null);
+
+        // Manage Catalog Form
+        const newItem = ref({ type: 'drink', name: '', price: null, cost: null });
+
+        // Report Filter Date
+        const todayDateStr = new Date().toISOString().split('T')[0];
+        const reportDate = ref(todayDateStr);
+
+        // Modals & Toast
+        const receiptModal = ref({ show: false, inv: null });
+        const toast = ref({ show: false, msg: '' });
+
+        const triggerToast = (msg) => {
+          toast.value = { show: true, msg };
+          setTimeout(() => { toast.value.show = false; }, 2200);
+        };
+
+        // Auto Save to LocalStorage
+        const persist = () => {
+          try {
+            localStorage.setItem(storageKey, JSON.stringify({
+              drinks: drinks.value,
+              beans: beans.value,
+              invoices: invoices.value,
+              expenses: expenses.value,
+              openTables: openTables.value
+            }));
+            saveStatusText.value = 'محفوظ';
+          } catch(e) {
+            saveStatusText.value = 'خطأ للحفظ';
+          }
+        };
+
+        watch([drinks, beans, invoices, expenses, openTables], () => {
+          persist();
+        }, { deep: true });
+
+        // Computed
+        const openTablesCount = computed(() => Object.keys(openTables.value).length);
+
+        const filteredDrinks = computed(() => {
+          const q = drinkSearch.value.trim().toLowerCase();
+          if (!q) return drinks.value;
+          return drinks.value.filter(d => d.name.toLowerCase().includes(q));
+        });
+
+        const cartTotal = computed(() => cartItems.value.reduce((s, i) => s + (i.price * i.qty), 0));
+
+        const getTableTotal = (tableNum) => {
+          const t = openTables.value[tableNum];
+          if (!t || !t.items) return 0;
+          return t.items.reduce((s, i) => s + (i.price * i.qty), 0);
+        };
+
+        const calculatedBeanPrice = computed(() => {
+          const b = beans.value[selectedBeanIndex.value];
+          if (!b) return 0;
+          return (b.price * (beanGrams.value || 0)) / 1000;
+        });
+
+        const calculatedBeanCost = computed(() => {
+          const b = beans.value[selectedBeanIndex.value];
+          if (!b) return 0;
+          return ((b.cost || 0) * (beanGrams.value || 0)) / 1000;
+        });
+
+        const todayExpenses = computed(() => expenses.value.filter(e => e.date === todayDateStr));
+        const todayExpensesTotal = computed(() => todayExpenses.value.reduce((s, e) => s + e.amount, 0));
+
+        const reportInvoices = computed(() => invoices.value.filter(i => i.date === reportDate.value));
+
+        const reportMetrics = computed(() => {
+          const invs = reportInvoices.value;
+          let sales = 0;
+          let drinksSales = 0;
+          let beansSales = 0;
+          let cogs = 0;
+
+          invs.forEach(inv => {
+            sales += inv.total;
+            cogs += (inv.cost || 0);
+
+            if (inv.mode === 'beans') {
+              beansSales += inv.total;
+            } else {
+              drinksSales += inv.total;
+            }
+          });
+
+          const expList = expenses.value.filter(e => e.date === reportDate.value);
+          const expTotal = expList.reduce((s, e) => s + e.amount, 0);
+
+          const grossProfit = sales - cogs;
+          const netProfit = grossProfit - expTotal;
+
+          return {
+            sales,
+            drinksSales,
+            beansSales,
+            cogs,
+            grossProfit,
+            expenses: expTotal,
+            netProfit
+          };
+        });
+
+        // POS Functions
+        const setMode = (mode) => {
+          posMode.value = mode;
+          if (mode === 'takeaway') {
+            selectedTable.value = null;
+            cartItems.value = [];
+            orderNote.value = '';
+          }
+        };
+
+        const selectTable = (tableNum) => {
+          posMode.value = 'table';
+          selectedTable.value = tableNum;
+          currentTab.value = 'sales';
+
+          if (openTables.value[tableNum]) {
+            cartItems.value = JSON.parse(JSON.stringify(openTables.value[tableNum].items || []));
+            orderNote.value = openTables.value[tableNum].note || '';
+          } else {
+            cartItems.value = [];
+            orderNote.value = '';
+          }
+        };
+
+        const addDrinkToCart = (drink) => {
+          const existing = cartItems.value.find(i => i.name === drink.name);
+          if (existing) {
+            existing.qty += 1;
+          } else {
+            cartItems.value.push({
+              name: drink.name,
+              price: drink.price,
+              cost: drink.cost || 0,
+              qty: 1
+            });
+          }
+          triggerToast(`تمت إضافة ${drink.name}`);
+        };
+
+        const updateQty = (idx, delta) => {
+          cartItems.value[idx].qty += delta;
+          if (cartItems.value[idx].qty <= 0) {
+            cartItems.value.splice(idx, 1);
+          }
+        };
+
+        const clearCart = () => {
+          cartItems.value = [];
+          orderNote.value = '';
+        };
+
+        const holdTableOrder = () => {
+          if (!selectedTable.value) return;
+
+          if (cartItems.value.length === 0) {
+            delete openTables.value[selectedTable.value];
+            triggerToast(`تم إخلاء ترابيزة ${selectedTable.value}`);
+          } else {
+            openTables.value[selectedTable.value] = {
+              items: [...cartItems.value],
+              note: orderNote.value
+            };
+            triggerToast(`⏳ تم تعليق الطلب على ترابيزة ${selectedTable.value}`);
+          }
+          setMode('takeaway');
+        };
+
+        const checkout = () => {
+          if (cartItems.value.length === 0) {
+            triggerToast('برجاء إضافة مشروبات أولاً');
+            return;
+          }
+
+          const totalCost = cartItems.value.reduce((s, i) => s + (i.cost * i.qty), 0);
+
+          const inv = {
+            id: 'INV-' + Math.floor(10000 + Math.random() * 90000),
+            date: todayDateStr,
+            time: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
+            mode: posMode.value,
+            table: selectedTable.value,
+            items: [...cartItems.value],
+            total: cartTotal.value,
+            cost: totalCost,
+            note: orderNote.value
+          };
+
+          invoices.value.unshift(inv);
+
+          if (posMode.value === 'table' && selectedTable.value) {
+            delete openTables.value[selectedTable.value];
+          }
+
+          receiptModal.value = { show: true, inv };
+          clearCart();
+          setMode('takeaway');
+          triggerToast('✅ تم إتمام البيع واستخراج الفاتورة');
+        };
+
+        // Beans Functions
+        const sellBeans = () => {
+          const b = beans.value[selectedBeanIndex.value];
+          if (!b || !beanGrams.value) return;
+
+          const price = calculatedBeanPrice.value;
+          const cost = calculatedBeanCost.value;
+
+          const inv = {
+            id: 'BEAN-' + Math.floor(10000 + Math.random() * 90000),
+            date: todayDateStr,
+            time: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
+            mode: 'beans',
+            items: [{ name: `${b.name} (${beanGrams.value} جرام)`, price, cost, qty: 1 }],
+            total: price,
+            cost: cost
+          };
+
+          invoices.value.unshift(inv);
+          receiptModal.value = { show: true, inv };
+          triggerToast('✅ تم حفظ بيع البن بنجاح');
+        };
+
+        // Expense Functions
+        const addExpense = () => {
+          if (!expenseName.value || !expenseAmount.value) return;
+
+          expenses.value.unshift({
+            id: Date.now(),
+            date: todayDateStr,
+            time: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
+            name: expenseName.value,
+            amount: expenseAmount.value
+          });
+
+          expenseName.value = '';
+          expenseAmount.value = null;
+          triggerToast('تم تسجبل المصروف بنجاح');
+        };
+
+        const deleteExpense = (id) => {
+          expenses.value = expenses.value.filter(e => e.id !== id);
+          triggerToast('تم حذف المصروف');
+        };
+
+        // Catalog Management
+        const addCatalogItem = () => {
+          if (!newItem.value.name || !newItem.value.price) return;
+
+          if (newItem.value.type === 'drink') {
+            drinks.value.push({ name: newItem.value.name, price: newItem.value.price, cost: newItem.value.cost || 0 });
+          } else {
+            beans.value.push({ name: newItem.value.name, price: newItem.value.price, cost: newItem.value.cost || 0 });
+          }
+
+          newItem.value = { type: 'drink', name: '', price: null, cost: null };
+          triggerToast('تم إضافة الصنف القائمة بنجاح');
+        };
+
+        const deleteDrink = (index) => {
+          drinks.value.splice(index, 1);
+          triggerToast('تم حذف الصنف');
+        };
+
+        const deleteBean = (index) => {
+          beans.value.splice(index, 1);
+          triggerToast('تم حذف بن');
+        };
+
+        const deleteInvoice = (id) => {
+          invoices.value = invoices.value.filter(i => i.id !== id);
+          triggerToast('تم حذف الفاتورة');
+        };
+
+        // Print & Reports
+        const printReceipt = (inv) => {
+          receiptModal.value = { show: true, inv };
+        };
+
+        const triggerPrint = () => {
+          window.print();
+        };
+
+        const sendWhatsAppReport = () => {
+          const m = reportMetrics.value;
+          const text = 
+`☕ *تقرير تقفيل وردية MK COFFEE*
+📅 التاريخ: ${reportDate.value}
+----------------------------------
+🧾 عدد الفواتير: ${reportInvoices.value.length} فاتورة
+💰 إجمالي المبيعات: ${m.sales} ج.م
+🥤 مبيعات المشروبات: ${Math.round(m.drinksSales)} ج.م
+🫘 مبيعات البن: ${Math.round(m.beansSales)} ج.م
+
+📦 تكلفة الخامات (COGS): ${m.cogs} ج.م
+📈 هامش ربح الأصناف: ${m.grossProfit} ج.م
+💸 المشتريات والمصاريف: ${m.expenses} ج.م
+----------------------------------
+✨ *صافي الربح النهائي الخالص: ${m.netProfit} ج.م*`;
+
+          window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
+        };
+
+        // Backup Export / Import
+        const exportBackup = () => {
+          const data = {
+            drinks: drinks.value,
+            beans: beans.value,
+            invoices: invoices.value,
+            expenses: expenses.value,
+            openTables: openTables.value,
+            exportDate: new Date().toISOString()
+          };
+
+          const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = `mk_coffee_backup_${todayDateStr}.json`;
+          a.click();
+          URL.revokeObjectURL(a.href);
+          triggerToast('تم تصدير ملف النسخة الاحتياطية');
+        };
+
+        const importBackup = (e) => {
+          const file = e.target.files[0];
+          if (!file) return;
+
+          const reader = new FileReader();
+          reader.onload = (event) => {
+            try {
+              const parsed = JSON.parse(event.target.result);
+              if (parsed.drinks) drinks.value = parsed.drinks;
+              if (parsed.beans) beans.value = parsed.beans;
+              if (parsed.invoices) invoices.value = parsed.invoices;
+              if (parsed.expenses) expenses.value = parsed.expenses;
+              if (parsed.openTables) openTables.value = parsed.openTables;
+              triggerToast('تمت استعادة البيانات بنجاح!');
+            } catch (err) {
+              triggerToast('خطأ في استقراء ملف البيانات');
+            }
+          };
+          reader.readAsText(file);
+        };
+
+        // Helpers
+        const formatCurrency = (val) => {
+          const num = Number(val) || 0;
+          return num.toLocaleString('ar-EG', { minimumFractionDigits: 0, maximumFractionDigits: 1 }) + ' ج.م';
+        };
+
+        const getInvoiceItemsSummary = (inv) => {
+          if (!inv.items) return '';
+          return inv.items.map(i => `${i.qty}x ${i.name}`).join('، ');
+        };
+
+        return {
+          currentTab,
+          tabs,
+          saveStatusText,
+          todayDateStr,
+          drinks,
+          beans,
+          posMode,
+          selectedTable,
+          selectTable,
+          setMode,
+          drinkSearch,
+          filteredDrinks,
+          cartItems,
+          cartTotal,
+          addDrinkToCart,
+          updateQty,
+          clearCart,
+          orderNote,
+          holdTableOrder,
+          checkout,
+          openTables,
+          openTablesCount,
+          getTableTotal,
+          selectedBeanIndex,
+          beanGrams,
+          calculatedBeanPrice,
+          calculatedBeanCost,
+          sellBeans,
+          expenseName,
+          expenseAmount,
+          addExpense,
+          todayExpenses,
+          todayExpensesTotal,
+          deleteExpense,
+          reportDate,
+          reportInvoices,
+          reportMetrics,
+          sendWhatsAppReport,
+          getInvoiceItemsSummary,
+          printReceipt,
+          receiptModal,
+          triggerPrint,
+          newItem,
+          addCatalogItem,
+          deleteDrink,
+          deleteBean,
+          deleteInvoice,
+          exportBackup,
+          importBackup,
+          toast,
+          formatCurrency
+        };
+      }
+    }).mount('#app');
+  </script>
+</body>
+</html>
