@@ -78,9 +78,15 @@ jobs:
 
   android:
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [release, debug]
     env:
       ANDROID_NDK_VERSION: 28.2.13676358
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
@@ -109,19 +115,24 @@ jobs:
       - run: npm ci
       - run: npm run tauri -- android init --ci --skip-targets-install
       - run: npm run tauri -- icon src-tauri/icons/source.svg
-      - run: npm run tauri -- android build --apk --ci --target aarch64 x86_64
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      - if: matrix.profile == 'release'
+        run: npm run tauri -- android build --apk --ci --target aarch64 x86_64
+      - if: matrix.profile == 'release'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: mk-coffee-android-unsigned
           path: src-tauri/gen/android/app/build/outputs/apk/**/release/*.apk
           if-no-files-found: error
-      - run: npm run tauri -- android build --debug --apk --ci --target aarch64 x86_64
+      - if: matrix.profile == 'debug'
+        run: npm run tauri -- android build --debug --apk --ci --target aarch64 x86_64
       - name: Verify debug APK signature
+        if: matrix.profile == 'debug'
         run: |
           apk=$(find src-tauri/gen/android/app/build/outputs/apk -path '*/debug/*.apk' -print -quit)
           test -n "$apk"
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$apk"
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      - if: matrix.profile == 'debug'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: mk-coffee-android-debug-signed
           path: src-tauri/gen/android/app/build/outputs/apk/**/debug/*.apk
