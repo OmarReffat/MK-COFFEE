@@ -11,7 +11,12 @@
 
 ## Verification
 
-Frontend dependency installation, strict type checking, linting, three Vitest tests, and the production build passed locally. Headless Chromium verified the production shell at 1280, 390, and 320 pixels, including RTL, responsive navigation, route reloads, and Cairo font loading under the production content security policy. No external requests were observed. Local Linux Rust check and test attempts stopped at missing GLib development metadata. Consult PR #1 for native build results.
+Frontend dependency installation, strict type checking, linting, three Vitest tests, and the production build passed locally. Headless Chromium verified the production shell at 1280, 390, and 320 pixels, including RTL, responsive navigation, route reloads, and Cairo font loading under the production content security policy. No external requests were observed. Local Linux Rust check and test attempts stopped at missing GLib development metadata. The npm audit and workflow lint also passed.
+
+- Windows x64 MSVC Rust formatting, check, and tests passed in GitHub Actions. The release job built and uploaded an unsigned NSIS installer with the offline WebView2 installer.
+- Android ARM64 was built and packaged locally as an unsigned release APK. APK inspection confirmed the app ID, minimum SDK 26, and ARM64 native library. The package passed the 16 KB alignment check.
+- GitHub Actions built and uploaded the unsigned Android release APK for ARM64 and x86-64. The hosted native builds used commit `156901b`. The follow-up adds documentation and frontend license notices.
+- Native installation and runtime testing on a Windows workstation and an Android device or emulator remain pending. [Native build workflow](https://github.com/OmarReffat/MK-COFFEE/actions/runs/47441189199)
 
 ## Repository baseline
 
