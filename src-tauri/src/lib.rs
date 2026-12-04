@@ -13,10 +13,36 @@ mod tests {
             serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         assert_eq!(config["build"]["frontendDist"], "../dist");
         assert!(config["app"]["windows"][0]["url"].is_null());
-        assert!(config["app"]["security"]["csp"]
+        let security = &config["app"]["security"];
+        let directives: std::collections::BTreeSet<_> = security["csp"]
             .as_str()
             .unwrap()
             .split(';')
-            .any(|directive| directive.trim() == "connect-src 'none'"));
+            .map(str::trim)
+            .collect();
+        assert_eq!(
+            directives,
+            [
+                "default-src 'self'",
+                "connect-src 'none'",
+                "img-src 'self' data:",
+                "font-src 'self'",
+                "style-src 'self'",
+                "object-src 'none'",
+                "base-uri 'none'",
+                "form-action 'none'",
+            ]
+            .into_iter()
+            .collect()
+        );
+        assert!(security["capabilities"].is_null());
+        assert!(security["assetProtocol"]["enable"].is_null());
+        assert!(config["plugins"].is_null());
+        assert!(config["app"]["withGlobalTauri"].is_null());
+        let capabilities = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities");
+        assert!(
+            !capabilities.exists(),
+            "Review any capability additions explicitly"
+        );
     }
 }

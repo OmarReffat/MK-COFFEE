@@ -18,37 +18,56 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: npm audit --audit-level=high
       - run: npm run lint
       - run: npm test
       - run: npm run build
+      - run: npx playwright-core install --with-deps chromium
+      - run: npm run test:smoke
 
   windows:
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 24
           cache: npm
       - name: Prepare Rust MSVC toolchain
         run: |
-          rustup update stable
-          rustup default stable-x86_64-pc-windows-msvc
-          rustup component add rustfmt
+          rustc -Vv
       - run: npm ci
       - run: npm run build
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
       - run: cargo check --locked --manifest-path src-tauri/Cargo.toml
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
       - run: npm run tauri -- build --ci --bundles nsis -- --locked
-      - uses: actions/upload-artifact@v6
+      - name: Smoke-test the packaged Windows executable
+        shell: pwsh
+        run: |
+          $binary = Get-ChildItem src-tauri/target/release/mk-coffee.exe
+          $process = Start-Process -FilePath $binary.FullName -PassThru
+          try {
+            $deadline = (Get-Date).AddSeconds(45)
+            do {
+              Start-Sleep -Milliseconds 500
+              $process.Refresh()
+              if ($process.HasExited) { throw "MK COFFEE exited during startup" }
+            } until ($process.MainWindowHandle -ne 0 -or (Get-Date) -gt $deadline)
+            if ($process.MainWindowHandle -eq 0 -or $process.MainWindowTitle -ne "MK COFFEE") {
+              throw "MK COFFEE did not create its desktop window"
+            }
+          } finally {
+            if (!$process.HasExited) { Stop-Process -Id $process.Id }
+          }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: mk-coffee-windows-x64
           path: src-tauri/target/release/bundle/nsis/*.exe
@@ -56,16 +75,16 @@ jobs:
 
   android:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 55
     env:
       ANDROID_NDK_VERSION: 28.2.13676358
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 24
           cache: npm
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: 21
@@ -82,15 +101,52 @@ jobs:
           "$sdk_manager" --sdk_root="$ANDROID_HOME" --licenses < <(yes)
           "$sdk_manager" --sdk_root="$ANDROID_HOME" 'platforms;android-37.0' 'build-tools;37.0.0' "ndk;$ANDROID_NDK_VERSION"
           echo "NDK_HOME=$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION" >> "$GITHUB_ENV"
-          rustup update stable
-          rustup default stable
+          rustc -Vv
           rustup target add aarch64-linux-android x86_64-linux-android
       - run: npm ci
       - run: npm run tauri -- android init --ci --skip-targets-install
       - run: npm run tauri -- icon src-tauri/icons/source.svg
       - run: npm run tauri -- android build --apk --ci --target aarch64 x86_64
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: mk-coffee-android-unsigned
-          path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          path: src-tauri/gen/android/app/build/outputs/apk/**/release/*.apk
           if-no-files-found: error
+      - run: npm run tauri -- android build --debug --apk --ci --target aarch64 x86_64
+      - name: Verify debug APK signature
+        run: |
+          apk=$(find src-tauri/gen/android/app/build/outputs/apk -path '*/debug/*.apk' -print -quit)
+          test -n "$apk"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$apk"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: mk-coffee-android-debug-signed
+          path: src-tauri/gen/android/app/build/outputs/apk/**/debug/*.apk
+          if-no-files-found: error
+
+  android-runtime:
+    needs: android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: mk-coffee-android-debug-signed
+          path: debug-apk
+      - name: Enable access to the runner's KVM device
+        run: |
+          test -c /dev/kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@4c44018e59b437e86cdfc41da381398f93ed8808 # v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: node scripts/android-smoke.mjs "$(find debug-apk -name '*.apk' -print -quit)"

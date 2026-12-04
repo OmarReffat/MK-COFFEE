@@ -1,16 +1,31 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { shallowRef } from 'vue'
+import type { MessageKey } from '../localization'
+
+export const errorMessages = {
+  APP_UNEXPECTED: 'unexpectedError',
+  APP_NAVIGATION_FAILED: 'navigationError',
+} satisfies Record<string, MessageKey>
+
+type ErrorSource = 'vue' | 'router' | 'window' | 'promise'
+type AppError =
+  | Readonly<{ code: 'APP_NAVIGATION_FAILED'; source: 'router' }>
+  | Readonly<{ code: 'APP_UNEXPECTED'; source: Exclude<ErrorSource, 'router'> }>
 
 export const useErrorStore = defineStore('errors', () => {
-  const message = ref<string | null>(null)
+  const current = shallowRef<AppError | null>(null)
 
-  function reportUnexpected() {
-    message.value = 'حدث خطأ غير متوقع. حاول العودة إلى الصفحة الرئيسية أو أعد فتح التطبيق.'
+  function report(source: ErrorSource) {
+    // The source is controlled by the handler. Exception objects never enter the store.
+    current.value = source === 'router'
+      ? { code: 'APP_NAVIGATION_FAILED', source }
+      : { code: 'APP_UNEXPECTED', source }
+    return current.value.code
   }
 
   function dismiss() {
-    message.value = null
+    current.value = null
   }
 
-  return { message, reportUnexpected, dismiss }
+  return { current, report, dismiss }
 })

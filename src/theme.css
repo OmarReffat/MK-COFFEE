@@ -33,8 +33,46 @@ body {
   outline-offset: 3px;
 }
 
+.desktop-toggle {
+  display: none;
+}
+
+@media (width >= 48rem) {
+  .app-layout {
+    display: grid;
+    grid-template-columns: 16rem minmax(0, 1fr);
+  }
+
+  .shell-rail {
+    position: sticky;
+    inset-block-start: env(safe-area-inset-top);
+    height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    overflow-y: auto;
+  }
+
+  .desktop-toggle {
+    display: grid;
+  }
+
+  .sidebar-collapsed {
+    grid-template-columns: 5rem minmax(0, 1fr);
+  }
+
+  .sidebar-collapsed .rail-heading {
+    flex-direction: column;
+  }
+
+  .sidebar-collapsed .rail-label {
+    display: none;
+  }
+
+  .sidebar-collapsed .nav-link {
+    justify-content: center;
+  }
+}
+
 @media (width < 48rem) {
-  .app-navigation.is-collapsed {
+  .app-navigation.menu-closed {
     display: none;
   }
 }

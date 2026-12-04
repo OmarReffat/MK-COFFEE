@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import { t } from '../localization'
 import { sections } from '../router/sections'
 </script>
 
 <template>
   <section class="mb-7 rounded-2xl bg-mk-brown px-6 py-8 text-white md:px-9">
-    <h1 class="text-3xl font-black">الرئيسية</h1>
-    <p class="mt-2 text-white/90">اختر قسمًا من أقسام إدارة المقهى.</p>
+    <h1 class="text-3xl font-black">{{ t('home') }}</h1>
+    <p class="mt-2 text-white/90">{{ t('chooseSection') }}</p>
   </section>
   <ul class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
     <li v-for="section in sections" :key="section.path">
@@ -16,7 +17,7 @@ import { sections } from '../router/sections'
         <span class="grid size-10 shrink-0 place-items-center rounded-lg bg-mk-bg text-mk-brown">
           <component :is="section.icon" :size="21" aria-hidden="true" />
         </span>
-        {{ section.title }}
+        {{ t(section.title) }}
       </RouterLink>
     </li>
   </ul>

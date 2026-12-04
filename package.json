@@ -12,7 +12,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "build": "npm run typecheck && vite build",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "test:smoke": "node scripts/browser-smoke.mjs"
   },
   "dependencies": {
     "@fontsource-variable/cairo": "^5.3.0",
@@ -30,6 +31,7 @@
     "eslint": "^10.16.0",
     "eslint-plugin-vue": "^10.13.0",
     "happy-dom": "^21.0.4",
+    "playwright-core": "1.65.2",
     "tailwindcss": "^4.3.5",
     "typescript": "5.9",
     "typescript-eslint": "^8.74.0",
