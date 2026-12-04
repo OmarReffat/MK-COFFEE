@@ -1,13 +1,18 @@
 # MK COFFEE implementation status
 
-## Repository baseline
+## Phase 01 — Project foundation
 
-The repository started with a README and a Git ignore file. The engineering rules are maintained in [AGENTS.md](../AGENTS.md).
-
-- The original `MK COFFEE.html` business reference is absent from the repository.
-- No application source, package manifest, test suite, or platform build configuration exists yet.
-- No development phase or platform toolchain has been specified. Windows and Android build workflows are pending the application build configuration.
+- The Vue, Vite, strict TypeScript, Pinia, Vue Router, and Tailwind shell is implemented with Arabic RTL, desktop sidebar, mobile menu, and locally bundled font and icons.
+- POS, Tables, Inventory, Products, Purchases, Expenses, Reports, and Settings navigate to pages that explicitly mark the modules as pending.
+- The legacy reference was added on `main` under the literal filename `MK%20COFFEE.html`. It remains byte-for-byte unchanged. Its color palette informs the new theme. Business-logic migration is outside this phase.
+- The Tauri 2 Rust backend packages the frontend and has no persistence, external runtime service, or business IPC commands.
+- Windows and Android build jobs are defined. See the [build guide](BUILD_GUIDE.md) for toolchain requirements and artifacts.
+- SQLCipher, key management, password-protected backups, and business workflows are pending. See the [architecture](ARCHITECTURE.md) for the native SQLCipher evaluation and acceptance tests.
 
 ## Verification
 
-Baseline documentation was checked for whitespace errors and the relative link to the engineering rules was verified. Application tests, linting, type checking, and Windows and Android builds remain unverified because the repository has no application or build commands.
+Frontend dependency installation, strict type checking, linting, Vitest, and the production build passed locally. Linux Rust checks require native GLib and WebKitGTK development libraries. Consult PR #1 for native build results and any pending jobs.
+
+## Repository baseline
+
+The repository originally contained a README and a Git ignore file. Permanent engineering rules are maintained in [AGENTS.md](../AGENTS.md).

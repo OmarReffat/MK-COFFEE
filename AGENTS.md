@@ -23,3 +23,11 @@
 - Follow existing code and tooling conventions. Reuse existing logic where it preserves correctness, and avoid unrelated changes.
 - Run relevant tests, linting, type checking, and builds. Fix discovered regressions before completing the task.
 - Report failed checks, environment limitations, incomplete functionality, and unverified platform builds. Claim verification only for checks actually performed successfully.
+
+## Application foundation
+
+- Use Vue 3 Composition API with `<script setup>`, strict TypeScript, Pinia, Vue Router, Tailwind CSS, and a Rust backend on Tauri 2. Keep route metadata, error reporting, and theme tokens centralized.
+- Default to Arabic and RTL. Use logical layout properties and bundle UI assets and their license notices locally.
+- Keep authoritative business data out of browser storage. The Rust backend owns persistence and provides typed business operations. Do not expose raw SQL or keys to the frontend.
+- Require verified SQLCipher on both target platforms before adding persistence. Fail closed if encryption or key access fails. Keep database and backup secrets out of frontend state and diagnostic output.
+- Commit npm and Cargo lockfiles. Keep generated Android projects and native artifacts out of source control while the standard Tauri template suffices.
