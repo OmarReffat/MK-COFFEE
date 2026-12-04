@@ -32,3 +32,7 @@
 - Keep authoritative business data out of browser storage. The Rust backend owns persistence and provides typed business operations. Do not expose raw SQL or keys to the frontend.
 - Require verified SQLCipher on both target platforms before adding persistence. Fail closed if encryption or key access fails. Keep database and backup secrets out of frontend state and diagnostic output.
 - Commit npm and Cargo lockfiles. Keep generated Android projects and native artifacts out of source control while the standard Tauri template suffices.
+
+- Keep localized messages and direction centralized. Verify keyboard focus, mobile navigation, and offline asset loading against the packaged CSP.
+- Restrict diagnostics to stable codes and allowlisted metadata. Keep untrusted exception details and secret values out of UI state and logs.
+- Pin Rust and workflow actions to reviewed versions. Verify debug APK signatures in CI, keep debug signing keys disposable, and record native runtime and packaging results separately.

@@ -4,13 +4,30 @@
 
 The packaged frontend is the Vite production bundle embedded by Tauri. Vue Router uses hash navigation so a reload resolves within the embedded entry document. Route metadata drives the desktop sidebar, mobile menu, home links, and section pages. The root document sets Arabic and RTL. Layout uses logical direction, the locally bundled Cairo font, and Lucide icons compiled into the app. Theme tokens come from the legacy reference.
 
-Pinia holds transient user-facing errors. Vue, router, and unhandled promise errors share a generic, dismissible Arabic message. The UI does not echo exception payloads. The production content security policy denies external connections. Phase 01 grants no plugin capabilities and exposes no custom IPC commands.
+Arabic and English message tables share one typed lookup. Arabic and RTL are the boot defaults. Locale changes can set language and direction centrally, including the page title. A persisted language preference or language picker can be added with Settings. POS and inventory opt into full-width content through route metadata.
+
+Pinia holds a transient diagnostic containing only a stable error code and a fixed source. Vue, navigation, global errors, and unhandled rejections map to localized messages. Raw exception values, stacks, URLs, input values, and other dynamic details stay out of state and logs.
+
+## Production WebView boundary
+
+The CSP confines scripts, fonts, and styles to the packaged origin, allows local and data images, and sets `connect-src 'none'`. The app exposes no custom commands, remote capabilities, shell or filesystem permissions, nor a scoped asset protocol. The debug APK enables WebView inspection for testing. Keep it out of production distribution.
+
+For Phase 02, register named Rust commands for the local main WebView and explicitly scope any Tauri permissions to the commands and window that need them. Keep public commands few and validate arguments and unlock state on the Rust side. Verify actual IPC transport on both platforms. If fetch-based IPC requires a CSP change, permit only Tauri's local IPC origins, such as `ipc:` and `http://ipc.localhost` as appropriate to the configured transport and scheme. Keep external origins and wildcard access disabled. Keep the database path and OS key APIs in Rust and avoid frontend filesystem, process, or shell grants.
 
 ## Database boundary for the next phase
 
 The Rust backend will own the SQLCipher connection, app-private database path, migrations, and transactions. Expose use-case commands with validated request and response types. Keep SQL and database keys behind the Rust boundary. Structure the database module around connection initialization, versioned migrations, and transaction-scoped repositories. Run blocking database work off the UI thread and serialize writers for transaction consistency. Commit each migration and its schema version together.
 
-Use a generated database key stored via an OS-backed adapter. Investigate DPAPI with user scope on Windows and wrapping the database key with Android Keystore through a narrow native adapter. Treat unavailable or invalid keys as an explicit locked state and preserve the existing file. Keep portable backup encryption separate from device key storage. Specify a versioned password-based KDF and authenticated encryption format before implementing backup and restore. Stage and validate restores before replacing a database.
+### Proposed password-gated unlock
+
+Start the app with the database locked. Require a master password before opening the database or invoking any command that reads or mutates protected data. Design and verify an authenticated key envelope that requires password-derived material for unlock. Device key protection alone must not satisfy that gate.
+
+- **Master password** is the local operator's unlock credential. Derive key material with a reviewed password KDF, a random salt, and versioned cost parameters. Keep it out of persistent storage, logs, and long-lived frontend state.
+- **Database encryption key** is a randomly generated, independent key for SQLCipher. Keep it behind the Rust boundary. Unwrap it only after successful authorization and discard in-memory key material as soon as practical after locking.
+- **Device key storage** protects device-bound key material using Windows user-scope DPAPI or Android Keystore through a narrow native adapter. Define how it combines with the password gate. A missing device key or a failed password must keep the database locked and preserve its file.
+- **Portable backup password** is a separate password for export and restore. Use its own salt, KDF parameters, and authenticated envelope. A restore must work independently of the original device's key storage. Stage and validate restored data before replacing an existing database.
+
+These are Phase 02 design requirements. SQLCipher, key envelopes, authentication and restore behavior are unimplemented.
 
 ### SQLCipher candidate
 

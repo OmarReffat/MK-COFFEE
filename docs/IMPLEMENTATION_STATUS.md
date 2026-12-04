@@ -18,6 +18,14 @@ Frontend dependency installation, strict type checking, linting, three Vitest te
 - GitHub Actions built and uploaded the unsigned Android release APK for ARM64 and x86-64. The hosted native builds used commit `156901b`. The follow-up adds documentation and frontend license notices.
 - Native installation and runtime testing on a Windows workstation and an Android device or emulator remain pending. [Native build workflow](https://github.com/OmarReffat/MK-COFFEE/actions/runs/47441189199)
 
+## Phase 01.1 — Foundation hardening
+
+- The desktop rail collapses, route metadata controls content width, and mobile navigation supports keyboard focus and Escape. POS and inventory use the full-width shell.
+- Typed Arabic and English resources centralize presentation and direction. Arabic remains the default. Diagnostics expose only a stable code and a fixed source.
+- Workflows pin Rust and actions, audit npm dependencies, and check signed debug APKs and native launch separately from package creation.
+- Offline Chromium smoke, five frontend tests, lint, TypeScript, Vite build, npm audit, Rust formatting, and workflow lint passed locally. This Linux workspace has no KVM device or Windows runtime. Native CI results are recorded on PR #1.
+- Phase 02 proposes password-gated unlocking with distinct master password, database key, device key storage, and portable backup password. SQLCipher and business workflows remain pending.
+
 ## Repository baseline
 
 The repository originally contained a README and a Git ignore file. Permanent engineering rules are maintained in [AGENTS.md](../AGENTS.md).
