@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { URL } from "node:url"
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 import { extname, resolve, sep } from 'node:path'
 import process from 'node:process'
 import { chromium } from 'playwright-core'
@@ -10,8 +10,11 @@ const dist = resolve('dist')
 const config = JSON.parse(await readFile('src-tauri/tauri.conf.json', 'utf8'))
 const types = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',
-  '.svg': 'image/svg+xml', '.woff2': 'font/woff2',
+  '.webp': 'image/webp', '.svg': 'image/svg+xml', '.woff2': 'font/woff2',
 }
+
+const screenshots = process.env.MK_SCREENSHOT_DIR
+if (screenshots) await mkdir(screenshots, { recursive: true })
 
 const browser = await chromium.launch({ executablePath: process.env.MK_CHROMIUM_PATH })
 try {
@@ -35,13 +38,20 @@ try {
     })
     const page = await context.newPage()
     await page.addInitScript(() => {
-      const state = new URL(globalThis.location.href).searchParams.get('auth') ?? 'authenticated'
-      const user = { id: 'fixture', username: 'tester', displayName: 'Test' }
+      const parameters = new URL(globalThis.location.href).searchParams
+      const state = parameters.get('auth') ?? 'authenticated'
+      const cashier = parameters.get('role') === 'cashier'
+      const user = { id: 'fixture', username: 'tester', displayName: cashier ? 'موظف التجربة' : 'مالك التجربة' }
+      const permissions = cashier ? ['pos.sell', 'tables.manage', 'products.read'] : [
+        'pos.sell', 'tables.manage', 'products.read', 'inventory.read', 'purchases.read',
+        'expenses.read', 'reports.sales.read', 'settings.manage', 'backup.restore',
+      ]
       Object.defineProperty(globalThis, '__TAURI_INTERNALS__', {
         value: {
           invoke: async (command, { request }) => {
             if (command === 'auth_action') {
-              return { state, permissions: ['inventory.read', 'pos.sell', 'settings.manage'], user }
+              if (request.type === 'login') throw 'invalid_credentials'
+              return { state, permissions, user }
             }
             if (command === 'admin_action' && request.type === 'read') {
               return { users: [{ ...user, active: true, roles: ['owner'] }], roles: ['owner'], inactivitySeconds: 300 }
@@ -67,8 +77,8 @@ try {
     }
     await page.goto(origin)
     const main = page.getByRole('main')
-    const nav = page.getByRole('navigation')
-    const menu = page.getByRole('button', { name: 'قائمة التنقل' })
+    const nav = page.locator(width < 768 ? '#secondary-navigation' : '#app-navigation')
+    const menu = page.getByRole('button', { name: 'المزيد' })
     await page.getByRole('heading', { name: 'الرئيسية' }).waitFor()
     assert.equal(await page.locator('html').getAttribute('dir'), 'rtl')
     assert.equal(await page.evaluate(async () => {
@@ -82,7 +92,9 @@ try {
         return [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft]
       })
       assert.deepEqual(insets, ['32px', '16px', '20px', '16px'])
-      assert.ok((await menu.boundingBox()).y >= 32)
+      const dock = await page.locator('.mobile-dock').boundingBox()
+      assert.equal(dock.y + dock.height, 780)
+      assert.ok((await page.locator('.shell-header').boundingBox()).y >= 32)
     }
 
     await page.keyboard.press('Tab')
@@ -93,7 +105,7 @@ try {
       assert.equal(await nav.isVisible(), false)
       await menu.focus()
       await page.keyboard.press('Enter')
-      assert.equal(await nav.locator('[aria-current="page"]').evaluate((element) => element === document.activeElement), true)
+      assert.equal(await nav.locator('a').first().evaluate((element) => element === document.activeElement), true)
       await page.keyboard.press('Escape')
       assert.equal(await nav.isVisible(), false)
       assert.equal(await menu.evaluate((element) => element === document.activeElement), true)
@@ -118,6 +130,34 @@ try {
     await main.getByRole('heading', { name: 'الرئيسية' }).waitFor()
     await page.goto(origin + '/#/unknown')
     await page.waitForURL(origin + '/#/')
+    if (screenshots && width !== 320) {
+      await page.evaluate(() => document.activeElement?.blur())
+      await page.mouse.move(0, 0)
+      await page.screenshot({ path: resolve(screenshots, (width === 1440 ? 'desktop' : 'mobile') + '-light.png') })
+    }
+    await page.getByRole('button', { name: 'الوضع الداكن' }).click()
+    await page.reload()
+    await main.getByRole('heading', { name: 'الرئيسية' }).waitFor()
+    assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark')
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+    if (screenshots && width !== 320) {
+      await page.evaluate(() => document.fonts.ready.then(() => true))
+      await page.evaluate(() => document.activeElement?.blur())
+      await page.mouse.move(0, 0)
+      await page.screenshot({ path: resolve(screenshots, (width === 1440 ? 'desktop' : 'mobile') + '-dark.png') })
+    }
+
+    await page.goto(origin + '/?role=cashier#/settings')
+    await main.getByRole('heading', { name: 'الرئيسية' }).waitFor()
+    assert.equal(await page.getByRole('link', { name: 'الإعدادات' }).count(), 0)
+    assert.equal(await page.getByRole('heading', { name: 'نظرة على المبيعات' }).count(), 0)
+    await page.getByRole('button', { name: 'اللغة: English' }).click()
+    await page.reload()
+    await main.getByRole('heading', { name: 'Home' }).waitFor()
+    assert.equal(await page.locator('html').getAttribute('dir'), 'ltr')
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+    await page.getByRole('button', { name: 'Language: العربية' }).click()
+    await page.getByRole('button', { name: 'الوضع الفاتح' }).click()
     if (width === 1440) {
       await page.goto(origin + '/#/settings')
       await page.getByRole('button', { name: 'مستخدم جديد' }).click()
@@ -150,9 +190,15 @@ try {
         await main.locator('form').first().waitFor()
         await page.evaluate(() => document.fonts.ready.then(() => true))
         const card = await main.locator(':scope > section').boundingBox()
-        assert.ok(card.width <= 448 && card.width >= 320)
+        assert.ok(card.width <= 512 && card.width >= 320)
         assert.ok(Math.abs(card.x + card.width / 2 - width / 2) < 2)
         assert.ok(Math.abs(card.y + card.height / 2 - 400) < 2, state + JSON.stringify(card))
+        if (state === 'locked') {
+          await main.locator('[name=username]').fill('tester')
+          await main.locator('[name=password]').fill('synthetic-incorrect')
+          await main.getByRole('button', { name: 'تسجيل الدخول' }).click()
+          await main.getByText('بيانات الدخول غير صحيحة.').waitFor()
+        }
       }
     }
     if (width === 390) {

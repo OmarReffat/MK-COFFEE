@@ -77,3 +77,9 @@ User administration displays localized inline errors for username format and dup
 Login and first-run owner setup share a centered, width-limited layout. On short screens the page scrolls to keep setup and backup restore controls reachable. Android applies system bar, display cutout, and keyboard insets at the activity content root. New packaged runtime results are tracked in PR #2.
 
 Local verification passed ESLint, TypeScript, five frontend tests, the Vite build, and 16 Rust database tests. Offline Chromium smoke tests covered validation and password retention, centered desktop auth cards, and backup restore access in a shortened mobile viewport with simulated insets. Android system UI and keyboard behavior still require device verification.
+
+## Phase 03.1 — Premium UI/UX
+
+The presentation layer uses the approved references and the [design system](design/DESIGN_SYSTEM.md). The application has persistent cream and espresso themes, persistent Arabic or English direction, a collapsible desktop rail, a permission-aware mobile dock and More menu, and a compact profile menu. The dashboard renders permitted routes and development states. Login, owner setup, administration, backup and restore, and placeholders share theme surfaces and controls. The database, native permissions, legacy file, and Android inset implementation are untouched.
+
+The offline production browser suite covers desktop and mobile at 1440, 390 and 320 pixels, both themes, locale persistence, keyboard navigation, synthetic Owner and Cashier permissions, authentication feedback, backup entry access, and simulated safe areas. The workflow uploads browser screenshots separately from native packages and runtime checks.

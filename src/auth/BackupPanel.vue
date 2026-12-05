@@ -80,14 +80,14 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section class="grid gap-4 rounded-xl border border-mk-line bg-white p-4" :aria-busy="busy">
+  <section class="grid gap-4 surface p-4" :aria-busy="busy">
     <h2 class="text-xl font-bold">{{ t('backups') }}</h2>
     <p class="rounded-lg bg-mk-bg p-3 text-sm">{{ t('backupWarning') }}</p>
     <p v-if="message" :role="failed ? 'alert' : 'status'" class="rounded-lg bg-mk-bg p-3">{{ t(message) }}</p>
     <p v-if="busy" role="status">{{ t('working') }}</p>
     <div class="flex flex-wrap gap-2">
-      <button v-if="canCreate" type="button" :disabled="busy || !!selection" class="min-h-11 rounded-lg bg-mk-brown px-3 text-white" @click="create">{{ t('createBackup') }}</button>
-      <button v-if="canRestore" type="button" :disabled="busy || !!selection" class="min-h-11 rounded-lg border border-mk-line px-3" @click="inspect">{{ t('selectBackup') }}</button>
+      <button v-if="canCreate" type="button" :disabled="busy || !!selection" class="ui-primary px-3" @click="create">{{ t('createBackup') }}</button>
+      <button v-if="canRestore" type="button" :disabled="busy || !!selection" class="ui-button px-3" @click="inspect">{{ t('selectBackup') }}</button>
     </div>
     <section v-if="selection" class="grid gap-3 rounded-lg border border-mk-red p-3">
       <h3 class="font-bold">{{ t('backupFile') }}</h3>
@@ -98,8 +98,8 @@ onUnmounted(() => {
       </dl>
       <p>{{ t('confirmBackup') }}</p>
       <div class="flex flex-wrap gap-2">
-        <button type="button" :disabled="busy" class="min-h-11 rounded-lg bg-mk-red px-3 text-white" @click="restore">{{ t('replaceBackup') }}</button>
-        <button type="button" :disabled="busy" class="min-h-11 rounded-lg border px-3" @click="cancel">{{ t('dismiss') }}</button>
+        <button type="button" :disabled="busy" class="min-h-11 rounded-lg border border-mk-red px-3 font-bold text-mk-red" @click="restore">{{ t('replaceBackup') }}</button>
+        <button type="button" :disabled="busy" class="ui-button px-3" @click="cancel">{{ t('dismiss') }}</button>
       </div>
     </section>
     <div v-if="canCreate" class="grid gap-2">

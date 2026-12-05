@@ -36,3 +36,5 @@
 - Keep localized messages and direction centralized. Verify keyboard focus, mobile navigation, and offline asset loading against the packaged CSP.
 - Restrict diagnostics to stable codes and allowlisted metadata. Keep untrusted exception details and secret values out of UI state and logs.
 - Pin Rust and workflow actions to reviewed versions. Verify debug APK signatures in CI, keep debug signing keys disposable, and record native runtime and packaging results separately.
+- Follow the [MK COFFEE design system](docs/design/DESIGN_SYSTEM.md) for UI work. Inspect the approved reference images before implementing new screens, and keep their illustrative business values out of runtime.
+- Keep inventory manual. Do not introduce recipes, automatic ingredient consumption, or POS-driven stock deductions.

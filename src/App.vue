@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { Coffee, KeyRound, LockKeyhole, LogOut } from '@lucide/vue'
+import AppearanceControls from './components/AppearanceControls.vue'
 import { inject, onMounted, onUnmounted, provide, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import AppShell from './components/AppShell.vue'
@@ -102,18 +104,17 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <AppShell v-if="status?.state === 'authenticated'">
-    <div class="mb-4 flex flex-wrap items-center gap-2">
-      <span class="font-bold">{{ status.user.displayName }}</span>
-      <button type="button" class="min-h-11 rounded-lg border border-mk-line bg-white px-3" @click="changing = !changing; authError = null">{{ t('changePassword') }}</button>
-      <button type="button" class="min-h-11 rounded-lg border border-mk-line bg-white px-3" :disabled="processing" @click="request({ type: 'lock' })">{{ t('lock') }}</button>
-      <button type="button" class="min-h-11 rounded-lg border border-mk-line bg-white px-3" :disabled="processing" @click="request({ type: 'logout' })">{{ t('logout') }}</button>
-    </div>
-    <div v-if="errors.current" class="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-mk-red bg-white p-4 text-mk-red">
+  <AppShell v-if="status?.state === 'authenticated'" :display-name="status.user.displayName">
+    <template #account="{ close }">
+      <button type="button" class="account-action" @click="changing = !changing; authError = null; close()"><KeyRound :size="17" aria-hidden="true" />{{ t('changePassword') }}</button>
+      <button type="button" class="account-action" :disabled="processing" @click="close(); request({ type: 'lock' })"><LockKeyhole :size="17" aria-hidden="true" />{{ t('lock') }}</button>
+      <button type="button" class="account-action" :disabled="processing" @click="close(); request({ type: 'logout' })"><LogOut :size="17" aria-hidden="true" />{{ t('logout') }}</button>
+    </template>
+    <div v-if="errors.current" class="mb-5 flex flex-wrap items-center gap-3 surface border-mk-red p-4 text-mk-red">
       <p role="alert">{{ t(errorMessages[errors.current.code]) }}</p>
-      <button type="button" class="min-h-11 rounded-lg border px-3" @click="errors.dismiss">{{ t('dismiss') }}</button>
+      <button type="button" class="ui-button px-3" @click="errors.dismiss">{{ t('dismiss') }}</button>
     </div>
-    <AuthForm v-if="changing" mode="change" :busy="processing" :error="authError" @submit="request" />
+    <AuthForm v-if="changing" class="surface mx-auto max-w-lg p-4 sm:p-6" mode="change" :busy="processing" :error="authError" @submit="request" />
     <template v-else>
       <RouterView />
       <BackupPanel
@@ -125,8 +126,11 @@ onUnmounted(() => {
     </template>
   </AppShell>
   <main v-else class="auth-layout viewport-insets min-h-dvh">
-    <section class="mx-auto my-auto grid w-full max-w-md gap-4 rounded-2xl border border-mk-line bg-white p-4 sm:p-6">
-      <span dir="ltr" class="w-fit font-black text-mk-brown">MK COFFEE</span>
+    <section class="surface mx-auto my-auto grid w-full max-w-lg gap-4 p-4 sm:p-6">
+      <div class="flex items-center justify-between gap-2">
+        <span class="brand-link"><span class="brand-mark"><Coffee :size="20" aria-hidden="true" /></span><b dir="ltr">MK COFFEE</b></span>
+        <AppearanceControls />
+      </div>
       <AuthForm v-if="status" :key="status.state" :mode="status.state" :busy="processing" :error="authError" @submit="request" />
       <details v-if="status?.state === 'setup'">
         <summary class="min-h-11 cursor-pointer rounded-lg border border-mk-line px-3 py-2 font-bold">{{ t('backups') }}</summary>
@@ -134,7 +138,7 @@ onUnmounted(() => {
       </details>
       <template v-if="!status && authError">
         <p role="alert">{{ t(authError) }}</p>
-        <button type="button" class="min-h-11 rounded-lg border px-3" @click="request({ type: 'status' })">{{ t('retry') }}</button>
+        <button type="button" class="ui-button px-3" @click="request({ type: 'status' })">{{ t('retry') }}</button>
       </template>
       <p v-else-if="!status" role="status">{{ t('working') }}</p>
     </section>

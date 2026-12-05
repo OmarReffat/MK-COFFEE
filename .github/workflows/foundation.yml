@@ -33,6 +33,13 @@ jobs:
       - run: npm run build
       - run: npx playwright-core install --with-deps chromium
       - run: npm run test:smoke
+        env:
+          MK_SCREENSHOT_DIR: ${{ runner.temp }}/mk-coffee-screens
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: mk-coffee-ui-screenshots
+          path: ${{ runner.temp }}/mk-coffee-screens
+          if-no-files-found: error
 
   windows:
     runs-on: windows-2025

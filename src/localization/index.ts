@@ -1,6 +1,12 @@
 import { ref } from 'vue'
 
 const ar = {
+  more: 'المزيد', themeLight: 'الوضع الفاتح', themeDark: 'الوضع الداكن',
+  arabic: 'العربية', english: 'English', language: 'اللغة',
+  profile: 'الحساب', workspace: 'مساحة عمل المقهى', quickActions: 'الوصول السريع',
+  cafeManagement: 'إدارة المقهى', moduleStatus: 'حالة الوحدات',
+  activityPending: 'ستظهر بيانات المبيعات وتنبيهات المخزون بعد تفعيل الوحدات المرتبطة.',
+  unavailable: 'قيد التطوير', salesOverview: 'نظرة على المبيعات', inventoryAlerts: 'تنبيهات المخزون',
   home: 'الرئيسية', pos: 'نقطة البيع', tables: 'الطاولات', inventory: 'المخزون',
   products: 'المنتجات', purchases: 'المشتريات', expenses: 'المصروفات',
   reports: 'التقارير', settings: 'الإعدادات',
@@ -92,6 +98,12 @@ const ar = {
 export type MessageKey = keyof typeof ar
 
 const en: Record<MessageKey, string> = {
+  more: 'More', themeLight: 'Light mode', themeDark: 'Dark mode',
+  arabic: 'العربية', english: 'English', language: 'Language',
+  profile: 'Account', workspace: 'Café workspace', quickActions: 'Quick access',
+  cafeManagement: 'Café management', moduleStatus: 'Module status',
+  activityPending: 'Sales data and inventory alerts will appear when the related modules become available.',
+  unavailable: 'In development', salesOverview: 'Sales overview', inventoryAlerts: 'Inventory alerts',
   home: 'Home', pos: 'Point of sale', tables: 'Tables', inventory: 'Inventory',
   products: 'Products', purchases: 'Purchases', expenses: 'Expenses',
   reports: 'Reports', settings: 'Settings',
@@ -185,7 +197,7 @@ const locales = {
   en: { direction: 'ltr', messages: en },
 } as const
 
-const locale = ref<keyof typeof locales>('ar')
+export const locale = ref<keyof typeof locales>('ar')
 
 export function setLocale(value: keyof typeof locales) {
   locale.value = value
