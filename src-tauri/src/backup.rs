@@ -141,7 +141,7 @@ fn publish(
             io::copy(source, staged.as_file_mut())?;
             staged.as_file().sync_all()?;
             staged
-                .persist_noclobber(path)
+                .persist_noclobber(&path)
                 .map_err(|error| error.error)?;
             #[cfg(unix)]
             std::fs::File::open(directory)?.sync_all()?;

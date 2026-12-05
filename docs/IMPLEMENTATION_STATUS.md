@@ -63,3 +63,7 @@ A versioned single-snapshot .mkb container uses SHA-256 and bounded input valida
 ## Phase 02.6 — Explicit legacy import
 
 Settings provides owner-authorized JSON selection, counts, duplicate detection, explicit staging confirmation, and a summary. Version 5 adds import metadata and staging tables. The format follows the original drinks, beans, invoices, expenses, openTables, and optional exportDate fields. Import takes a verified local recovery backup. Valuation, stock movement, tender, and date/time assumptions remain outside this checkpoint. Historical values are retained in staging and do not affect business workflows.
+
+## Phase 02.7 — Platform verification
+
+CI exercises the packaged authentication screen, owner setup, navigation, signatures, Android 16 KB APK and native ELF alignment, and synthetic two-way backup portability. See the [test report](PHASE_02_TEST_REPORT.md) for the local baseline and hosted acceptance criteria. Platform outcomes are reported separately from implementation.

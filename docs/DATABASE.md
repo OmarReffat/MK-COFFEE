@@ -15,3 +15,5 @@ Users, roles, permissions, and their assignment tables establish local authoriza
 Entity IDs are UUID strings. The schema checks length, and repositories must generate and validate UUIDs. UTC timestamps and local business dates are separate. EGP is the default currency. Values use integer minor units, and quantities use six decimal places in their associated unit. A quarter-unit is 250000 microunits. Boundary conversion must reject values that cannot be represented exactly. Rounding rules, accounting reversal semantics, and tender methods must be resolved in the relevant workflow before writes are enabled.
 
 Each upgrade executes in one IMMEDIATE transaction. Version 1 creates the migration ledger. Version 2 creates domain tables. Each applied version updates the ledger and SQLite user version in the same transaction.
+
+Version 3 introduces security revisions. Version 4 seeds the permission catalog and role grants. Version 5 adds legacy import metadata and staging records. An advisory OS lock in the private directory serializes app instances so a second instance cannot retain an open connection across restore.
