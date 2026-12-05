@@ -47,7 +47,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section class="grid gap-4 rounded-xl border border-mk-line bg-white p-4" :aria-busy="busy">
+  <section class="grid gap-4 surface p-4" :aria-busy="busy">
     <h2 class="text-xl font-bold">{{ t('legacyImport') }}</h2>
     <p class="text-sm text-mk-muted">{{ t('legacyExplanation') }}</p>
     <p v-if="error" role="alert" class="text-mk-red">{{ t(error) }}</p>
@@ -58,8 +58,8 @@ onUnmounted(() => {
         <div v-for="[key, label] in fields" :key="key" class="flex justify-between gap-2"><dt>{{ t(label) }}</dt><dd>{{ pending.preview[key] }}</dd></div>
       </dl>
       <div class="flex flex-wrap gap-2">
-        <button type="button" class="min-h-11 rounded-lg bg-mk-brown px-3 text-white" @click="request('import')">{{ t('legacyConfirm') }}</button>
-        <button type="button" class="min-h-11 rounded-lg border px-3" @click="request('cancel')">{{ t('dismiss') }}</button>
+        <button type="button" class="ui-primary px-3" @click="request('import')">{{ t('legacyConfirm') }}</button>
+        <button type="button" class="ui-button px-3" @click="request('cancel')">{{ t('dismiss') }}</button>
       </div>
     </template>
     <p v-if="result" role="status">{{ t('legacyImported') }} {{ result.inserted }} · {{ t('legacyDuplicates') }} {{ result.duplicates }}</p>

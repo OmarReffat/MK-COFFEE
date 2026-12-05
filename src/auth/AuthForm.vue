@@ -42,31 +42,31 @@ function submit() {
     <fieldset :disabled="busy" class="grid gap-4">
       <label v-if="mode === 'setup'" class="grid gap-1 font-bold">
         {{ t('displayName') }}
-        <input v-model="name" name="displayName" required maxlength="120" autocomplete="name" class="min-h-11 rounded-lg border border-mk-line px-3" />
+        <input v-model="name" name="displayName" required maxlength="120" autocomplete="name" class="min-h-11 rounded-lg px-3" />
       </label>
       <label v-if="mode !== 'change'" class="grid gap-1 font-bold">
         {{ t('username') }}
-        <input v-model="username" name="username" required maxlength="64" dir="ltr" autocomplete="username" autocapitalize="none" spellcheck="false" class="min-h-11 rounded-lg border border-mk-line px-3" />
+        <input v-model="username" name="username" required maxlength="64" dir="ltr" autocomplete="username" autocapitalize="none" spellcheck="false" class="min-h-11 rounded-lg px-3" />
         <span v-if="mode === 'setup'" class="text-sm font-normal text-mk-muted">{{ t('usernameGuidance') }}</span>
       </label>
       <label v-if="mode === 'change'" class="grid gap-1 font-bold">
         {{ t('currentPassword') }}
-        <input v-model="current" name="current" :type="visible ? 'text' : 'password'" required autocomplete="current-password" class="min-h-11 rounded-lg border border-mk-line px-3" />
+        <input v-model="current" name="current" :type="visible ? 'text' : 'password'" required autocomplete="current-password" class="min-h-11 rounded-lg px-3" />
       </label>
       <label class="grid gap-1 font-bold">
         {{ t('password') }}
-        <input v-model="password" name="password" :type="visible ? 'text' : 'password'" required maxlength="256" :autocomplete="mode === 'locked' ? 'current-password' : 'new-password'" class="min-h-11 rounded-lg border border-mk-line px-3" />
+        <input v-model="password" name="password" :type="visible ? 'text' : 'password'" required maxlength="256" :autocomplete="mode === 'locked' ? 'current-password' : 'new-password'" class="min-h-11 rounded-lg px-3" />
         <span v-if="mode !== 'locked'" class="text-sm font-normal text-mk-muted">{{ t('passwordGuidance') }}</span>
       </label>
       <label v-if="mode !== 'locked'" class="grid gap-1 font-bold">
         {{ t('confirmation') }}
-        <input v-model="confirmation" name="confirmation" :type="visible ? 'text' : 'password'" required maxlength="256" autocomplete="new-password" class="min-h-11 rounded-lg border border-mk-line px-3" />
+        <input v-model="confirmation" name="confirmation" :type="visible ? 'text' : 'password'" required maxlength="256" autocomplete="new-password" class="min-h-11 rounded-lg px-3" />
       </label>
       <label class="flex min-h-11 items-center gap-2">
         <input v-model="visible" type="checkbox" />
         {{ t('showPassword') }}
       </label>
-      <button type="submit" class="min-h-11 rounded-lg bg-mk-brown px-4 font-bold text-white disabled:opacity-60">
+      <button type="submit" class="ui-primary px-4">
         {{ t(busy ? 'working' : mode === 'setup' ? 'ownerSetup' : mode === 'change' ? 'changePassword' : 'login') }}
       </button>
     </fieldset>

@@ -124,22 +124,22 @@ onMounted(() => void run(load))
 <template>
   <section class="grid gap-5">
     <h1 class="text-3xl font-black">{{ t('settings') }}</h1>
-    <p v-if="message" :role="failed ? 'alert' : 'status'" class="rounded-lg bg-white p-3">{{ t(message) }}</p>
+    <p v-if="message" :role="failed ? 'alert' : 'status'" class="surface p-3">{{ t(message) }}</p>
     <p v-if="busy" role="status">{{ t('working') }}</p>
-    <button v-if="!data && !busy" type="button" class="min-h-11 rounded-lg border px-3" @click="run(load)">{{ t('retry') }}</button>
+    <button v-if="!data && !busy" type="button" class="ui-button px-3" @click="run(load)">{{ t('retry') }}</button>
     <template v-if="data">
-      <form class="grid gap-3 rounded-xl border border-mk-line bg-white p-4" @submit.prevent="run(async () => { await setInactivity(inactivity); await load() }, true)">
+      <form class="grid gap-3 surface p-4" @submit.prevent="run(async () => { await setInactivity(inactivity); await load() }, true)">
         <h2 class="text-xl font-bold">{{ t('security') }}</h2>
         <label class="grid gap-1">
           {{ t('idleSeconds') }}
           <input v-model.number="inactivity" type="number" required min="0" max="86400" class="min-h-11 rounded border border-mk-line px-3" />
         </label>
-        <button type="submit" :disabled="busy" class="min-h-11 w-fit rounded-lg bg-mk-brown px-4 text-white">{{ t('save') }}</button>
+        <button type="submit" :disabled="busy" class="ui-primary w-fit px-4">{{ t('save') }}</button>
       </form>
-      <div class="grid gap-3 rounded-xl border border-mk-line bg-white p-4">
+      <div class="grid gap-3 surface p-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-xl font-bold">{{ t('users') }}</h2>
-          <button type="button" :disabled="busy" class="min-h-11 rounded-lg bg-mk-brown px-4 text-white" @click="edit()">{{ t('newUser') }}</button>
+          <button type="button" :disabled="busy" class="ui-primary px-4" @click="edit()">{{ t('newUser') }}</button>
         </div>
         <ul class="divide-y divide-mk-line">
           <li v-for="user in data.users" :key="user.id" class="flex flex-wrap items-center justify-between gap-3 py-3">
@@ -147,7 +147,7 @@ onMounted(() => void run(load))
               <p class="font-bold">{{ user.displayName }} <bdi class="text-sm font-normal">{{ user.username }}</bdi></p>
               <p class="text-sm">{{ t(user.active ? 'active' : 'disabled') }} · {{ user.roles.map(role => t(labels.get(role) ?? 'roles')).join(' · ') }}</p>
             </div>
-            <button type="button" :disabled="busy" class="min-h-11 rounded-lg border px-3" @click="edit(user)">{{ t('edit') }}</button>
+            <button type="button" :disabled="busy" class="ui-button px-3" @click="edit(user)">{{ t('edit') }}</button>
           </li>
         </ul>
         <form v-if="editing" ref="userForm" novalidate class="grid gap-4 border-t border-mk-line pt-4" @submit.prevent="submitUser">
@@ -174,8 +174,8 @@ onMounted(() => void run(load))
             <span id="user-password-guide" :role="fieldErrors.password ? 'alert' : undefined" :class="fieldErrors.password ? 'text-mk-red' : 'text-mk-muted'" class="text-sm">{{ t('passwordPolicy') }}</span>
           </label>
           <div class="flex gap-2">
-            <button type="submit" :disabled="busy" class="min-h-11 rounded-lg bg-mk-brown px-4 text-white">{{ t('save') }}</button>
-            <button type="button" :disabled="busy" class="min-h-11 rounded-lg border px-4" @click="editing = false; password = ''">{{ t('dismiss') }}</button>
+            <button type="submit" :disabled="busy" class="ui-primary px-4">{{ t('save') }}</button>
+            <button type="button" :disabled="busy" class="ui-button px-4" @click="editing = false; password = ''">{{ t('dismiss') }}</button>
           </div>
         </form>
       </div>

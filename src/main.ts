@@ -5,12 +5,14 @@ import './theme.css'
 import App from './App.vue'
 import { syncDocumentLocale, t } from './localization'
 import { createAppRouter } from './router'
+import { syncAppearance, useAppearance } from './stores/appearance'
 import { useErrorStore } from './stores/errors'
 
 const app = createApp(App)
 const pinia = createPinia()
 const router = createAppRouter()
 const errors = useErrorStore(pinia)
+syncAppearance(useAppearance(pinia))
 
 app.config.errorHandler = () => { errors.report('vue') }
 router.onError(() => { errors.report('router') })

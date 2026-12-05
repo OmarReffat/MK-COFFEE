@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Activity, Boxes, LayoutGrid, MoveUpLeft } from '@lucide/vue'
 import { computed, inject } from 'vue'
 import { canAccess } from '../auth/permissions'
 import { t } from '../localization'
@@ -6,24 +7,45 @@ import { sections } from '../router/sections'
 
 const allowed = inject(canAccess, () => false)
 const visibleSections = computed(() => sections.filter(section => allowed(section.permission)))
+const panels = [
+  { label: 'salesOverview', permission: 'reports.sales.read', icon: Activity },
+  { label: 'inventoryAlerts', permission: 'inventory.read', icon: Boxes },
+] as const
+const activityPanels = computed(() => panels.filter(panel => allowed(panel.permission)))
 </script>
 
 <template>
-  <section class="mb-7 rounded-2xl bg-mk-brown px-6 py-8 text-white md:px-9">
-    <h1 class="text-3xl font-black">{{ t('home') }}</h1>
-    <p class="mt-2 text-white/90">{{ t('chooseSection') }}</p>
-  </section>
-  <ul class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-    <li v-for="section in visibleSections" :key="section.path">
-      <RouterLink
-        :to="section.path"
-        class="flex min-h-20 items-center gap-4 rounded-xl border border-mk-line bg-white px-4 py-3 font-bold hover:border-mk-brown"
-      >
-        <span class="grid size-10 shrink-0 place-items-center rounded-lg bg-mk-bg text-mk-brown">
-          <component :is="section.icon" :size="21" aria-hidden="true" />
-        </span>
-        {{ t(section.title) }}
-      </RouterLink>
-    </li>
-  </ul>
+  <div class="dashboard">
+    <section class="dashboard-hero">
+      <div class="relative z-1 min-w-0">
+        <span class="hero-brand" dir="ltr">MK COFFEE</span>
+        <h1>{{ t('home') }}</h1>
+        <p>{{ t('chooseSection') }}</p>
+      </div>
+    </section>
+
+    <section v-if="visibleSections.length" class="surface dashboard-panel" aria-labelledby="quick-actions">
+      <h2 id="quick-actions" class="panel-heading"><LayoutGrid :size="19" aria-hidden="true" />{{ t('quickActions') }}</h2>
+      <ul class="quick-grid">
+        <li v-for="section in visibleSections" :key="section.path">
+          <RouterLink :to="section.path" class="quick-link">
+            <span class="module-icon"><component :is="section.icon" :size="20" aria-hidden="true" /></span>
+            <span>{{ t(section.title) }}</span>
+            <MoveUpLeft class="quick-arrow ltr:-scale-x-100" :size="15" aria-hidden="true" />
+          </RouterLink>
+        </li>
+      </ul>
+    </section>
+
+    <section v-if="activityPanels.length" class="activity-grid" :aria-label="t('moduleStatus')">
+      <article v-for="panel in activityPanels" :key="panel.label" class="surface dashboard-panel">
+        <h2 class="panel-heading"><component :is="panel.icon" :size="19" aria-hidden="true" />{{ t(panel.label) }}</h2>
+        <div class="activity-empty">
+          <component :is="panel.icon" :size="35" :stroke-width="1.5" aria-hidden="true" />
+          <strong>{{ t('unavailable') }}</strong>
+          <p>{{ t('activityPending') }}</p>
+        </div>
+      </article>
+    </section>
+  </div>
 </template>

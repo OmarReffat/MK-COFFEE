@@ -63,7 +63,7 @@ describe('application shell', () => {
 
   it('closes mobile navigation after following a route', async () => {
     const { get, router } = await mountApp()
-    const menu = get('button[aria-label="قائمة التنقل"]')
+    const menu = get('.mobile-dock button')
 
     expect(menu.getAttribute('aria-expanded')).toBe('false')
     menu.click()
@@ -75,10 +75,10 @@ describe('application shell', () => {
         removeHook()
         resolve()
       })
-      get('nav a[href="/pos"]').click()
+      get('#secondary-navigation a[href="/inventory"]').click()
     })
     await nextTick()
-    expect(router.currentRoute.value.path).toBe('/pos')
+    expect(router.currentRoute.value.path).toBe('/inventory')
     expect(menu.getAttribute('aria-expanded')).toBe('false')
   })
 
