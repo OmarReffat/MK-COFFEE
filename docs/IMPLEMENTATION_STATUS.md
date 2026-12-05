@@ -67,3 +67,5 @@ Settings provides owner-authorized JSON selection, counts, duplicate detection, 
 ## Phase 02.7 — Platform verification
 
 CI exercises the packaged authentication screen, owner setup, navigation, signatures, Android 16 KB APK and native ELF alignment, and synthetic two-way backup portability. See the [test report](PHASE_02_TEST_REPORT.md) for the local baseline and hosted acceptance criteria. Platform outcomes are reported separately from implementation.
+
+The hosted run at revision 33efd08 passed Windows startup and owner setup, Android installation and offline authentication, 16 KB alignment, and both native cross-platform backup transfers. Each restored fixture reopened, authenticated, and retained its historical values. The final documentation records this verified revision. Native file-dialog workflows, clean NSIS installation, physical device operation, and power-loss behavior remain unverified. [Passing workflow](https://github.com/OmarReffat/MK-COFFEE/actions/runs/47536942782)

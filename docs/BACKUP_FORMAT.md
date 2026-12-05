@@ -6,4 +6,4 @@ SQLite's online backup API creates a consistent snapshot with the source connect
 
 Windows saves through a native file dialog and publishes a staged file without overwriting a chosen existing file. Android uses a document-provider URI and a scoped file descriptor from the system picker. No general filesystem capability is granted to Vue. Document providers may impose their own durability and location behavior. The app requires write and sync to succeed before recording backup success. Export history is recorded after export and therefore may lag the external artifact if the history transaction fails.
 
-Cross-platform portability is a design goal. See the test report for verified platforms.
+Windows x64 and Android x86-64 emulator fixtures verified both transfer directions, restored credentials, and equivalent logical records. Native picker workflows remain pending verification. See the [test report](PHASE_02_TEST_REPORT.md).
