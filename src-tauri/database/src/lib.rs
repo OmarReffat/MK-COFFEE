@@ -157,12 +157,14 @@ fn open_database(path: &Path) -> Result<Connection> {
     }
     drop(file);
 
-    let mut connection = connect(path)?;
-    if connection.pragma_query_value(None, "application_id", |row| row.get::<_, i64>(0))?
+    let identity = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    if identity.pragma_query_value(None, "application_id", |row| row.get::<_, i64>(0))?
         != APPLICATION_ID
     {
         return Err(DatabaseError::UnsupportedFile);
     }
+    drop(identity);
+    let mut connection = connect(path)?;
     if connection.query_row("PRAGMA quick_check(1)", [], |row| row.get::<_, String>(0))? != "ok" {
         return Err(DatabaseError::IntegrityFailure);
     }

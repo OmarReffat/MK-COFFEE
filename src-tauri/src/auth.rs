@@ -1,6 +1,7 @@
 use mk_coffee_database::auth::{Auth, AuthError, Status};
 use serde::Deserialize;
 use std::sync::Arc;
+use tauri::Manager;
 use zeroize::Zeroize;
 
 #[derive(Deserialize)]
@@ -38,11 +39,12 @@ pub enum Request {
 
 #[tauri::command]
 pub async fn auth_action(
+    app: tauri::AppHandle,
     auth: tauri::State<'_, Arc<Auth>>,
     request: Request,
 ) -> Result<Status, AuthError> {
     let auth = auth.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || match request {
+    let result = tauri::async_runtime::spawn_blocking(move || match request {
         Request::Status => auth.status(false),
         Request::Activity => auth.status(true),
         Request::Lock | Request::Logout => auth.lock(),
@@ -60,7 +62,12 @@ pub async fn auth_action(
         } => auth.change_password(&current.0, &password.0, &confirmation.0),
     })
     .await
-    .map_err(|_| AuthError::DatabaseUnavailable)?
+    .map_err(|_| AuthError::DatabaseUnavailable)?;
+    if matches!(result, Ok(Status::Locked | Status::Setup)) {
+        app.state::<crate::backup::Selection>().clear();
+        app.state::<crate::legacy::Selection>().clear();
+    }
+    result
 }
 
 use mk_coffee_database::auth::{Administration, UserEdit};

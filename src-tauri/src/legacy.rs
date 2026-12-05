@@ -89,3 +89,11 @@ fn execute(app: &tauri::AppHandle, request: Request) -> Result<Response, LegacyF
         }
     }
 }
+
+impl Selection {
+    pub fn clear(&self) {
+        if let Ok(mut pending) = self.0.lock() {
+            pending.take();
+        }
+    }
+}

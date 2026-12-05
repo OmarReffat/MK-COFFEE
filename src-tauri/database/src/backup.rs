@@ -429,6 +429,18 @@ mod restore_tests {
             Ok(Status::Authenticated { .. })
         ));
         prior.lock().unwrap();
+        std::fs::create_dir(target_dir.path().join("mkcoffee.before-restore.db")).unwrap();
+        let preparation = target.prepare_backup(&mut backup.as_slice()).unwrap();
+        assert_eq!(
+            target.restore_prepared(preparation),
+            Err(BackupError::StorageUnavailable)
+        );
+        assert!(matches!(
+            prior.login("target", &target_password),
+            Ok(Status::Authenticated { .. })
+        ));
+        prior.lock().unwrap();
+        std::fs::remove_dir(target_dir.path().join("mkcoffee.before-restore.db")).unwrap();
         let preparation = target.prepare_backup(&mut backup.as_slice()).unwrap();
         target.restore_prepared(preparation).unwrap();
         let restored = Auth::new(target);

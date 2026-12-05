@@ -165,3 +165,18 @@ fn upgrades_existing_database_and_preserves_precision() {
         Ok(())
     }).unwrap();
 }
+
+#[test]
+fn refuses_an_unrelated_sqlite_database_without_modifying_it() {
+    let directory = tempfile::tempdir().unwrap();
+    let db = Database::new(directory.path().to_owned());
+    let conn = Connection::open(&db.path).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE other_app (value TEXT); INSERT INTO other_app VALUES ('preserve')",
+    )
+    .unwrap();
+    drop(conn);
+    let original = fs::read(&db.path).unwrap();
+    assert_eq!(db.initialize(), Err(DatabaseError::UnsupportedFile));
+    assert_eq!(fs::read(&db.path).unwrap(), original);
+}

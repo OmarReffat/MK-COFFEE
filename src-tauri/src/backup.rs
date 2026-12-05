@@ -159,3 +159,11 @@ fn publish(
     }
     Ok(())
 }
+
+impl Selection {
+    pub fn clear(&self) {
+        if let Ok(mut pending) = self.0.lock() {
+            pending.take();
+        }
+    }
+}

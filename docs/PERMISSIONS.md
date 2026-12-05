@@ -4,7 +4,7 @@ Rust validates the current account, session revision, inactivity expiry, and eff
 
 | Role | Default grants |
 | --- | --- |
-| Owner | All seeded grants, including users, roles, settings, backup and restore, and audit |
+| Owner | All seeded grants, including users, roles, settings, backup and restore, legacy import, and audit |
 | Manager | Catalog, inventory, purchasing, POS, tables, expenses, and sales reports |
 | Cashier | Product viewing, POS, and tables |
 | Inventory clerk | Product viewing, stock operations, and purchasing |

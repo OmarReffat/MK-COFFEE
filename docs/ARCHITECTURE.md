@@ -10,12 +10,12 @@ Pinia holds a transient diagnostic containing only a stable error code and a fix
 
 ## Production WebView boundary
 
-The CSP confines scripts, fonts, and styles to the packaged origin, allows local and data images, and limits connection requests to Tauri-local IPC. The app exposes scoped authentication and administration commands and grants no remote capabilities, shell or filesystem permissions, nor a scoped asset protocol. The debug APK enables WebView inspection for testing. Keep it out of production distribution.
+The CSP confines scripts, fonts, and styles to the packaged origin, allows local and data images, and limits connection requests to Tauri-local IPC. The app exposes scoped authentication, administration, backup, and legacy import commands and grants no remote capabilities, shell or filesystem permissions, nor a scoped asset protocol. The debug APK enables WebView inspection for testing. Keep it out of production distribution.
 
 For Phase 02, register named Rust commands for the local main WebView and explicitly scope any Tauri permissions to the commands and window that need them. Keep public commands few and validate arguments and unlock state on the Rust side. Verify actual IPC transport on both platforms. If fetch-based IPC requires a CSP change, permit only Tauri's local IPC origins, such as `ipc:` and `http://ipc.localhost` as appropriate to the configured transport and scheme. Keep external origins and wildcard access disabled. Keep the database path and OS key APIs in Rust and avoid frontend filesystem, process, or shell grants.
 
 ## Database boundary
 
-Rust owns app-private persistence using bundled SQLite. The connection module controls database opening, migration, and write transactions. Future repositories use that boundary independently of the storage format and platform. Tauri schedules initialization on a blocking worker. The authentication capability grants typed authentication and administration commands to the local main WebView.
+Rust owns app-private persistence using bundled SQLite. The connection module controls database opening, migration, and write transactions. Future repositories use that boundary independently of the storage format and platform. Tauri schedules initialization on a blocking worker. The capability grants typed application commands to the local main WebView. The native document picker returns only the explicitly selected handle.
 
 Phase 02 deliberately uses plaintext SQLite. Filesystem access can bypass application authorization. Password hashing remains required for the authentication milestone. Existing encrypted, unidentified, and corrupt files are never silently reset. See the [database design](DATABASE.md) and [future encryption migration](FUTURE_ENCRYPTION.md).
