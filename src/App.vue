@@ -124,11 +124,14 @@ onUnmounted(() => {
       <LegacyPanel v-if="router.currentRoute.value.path === '/settings' && allowed('legacy.import')" class="mt-5" />
     </template>
   </AppShell>
-  <main v-else class="app-layout grid min-h-dvh place-items-center p-4">
-    <section class="my-4 grid w-full max-w-lg gap-4 rounded-2xl border border-mk-line bg-white p-6">
+  <main v-else class="auth-layout viewport-insets min-h-dvh">
+    <section class="mx-auto my-auto grid w-full max-w-md gap-4 rounded-2xl border border-mk-line bg-white p-4 sm:p-6">
       <span dir="ltr" class="w-fit font-black text-mk-brown">MK COFFEE</span>
       <AuthForm v-if="status" :key="status.state" :mode="status.state" :busy="processing" :error="authError" @submit="request" />
-      <BackupPanel v-if="status?.state === 'setup'" :can-create="false" :can-restore="true" @restored="request({ type: 'status' })" />
+      <details v-if="status?.state === 'setup'">
+        <summary class="min-h-11 cursor-pointer rounded-lg border border-mk-line px-3 py-2 font-bold">{{ t('backups') }}</summary>
+        <BackupPanel class="mt-2" :can-create="false" :can-restore="true" @restored="request({ type: 'status' })" />
+      </details>
       <template v-if="!status && authError">
         <p role="alert">{{ t(authError) }}</p>
         <button type="button" class="min-h-11 rounded-lg border px-3" @click="request({ type: 'status' })">{{ t('retry') }}</button>

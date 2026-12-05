@@ -40,7 +40,7 @@ The application ID is `com.mkcoffee.pos`. The foundation currently targets ARM64
 ### Runtime requirements and APKs
 
 - **OS and ABI.** API 26 is the app's package installation floor. Use Android ARM64 or an x86-64 emulator. The locked Tauri 2 Android template builds with SDK 37.0 and runs inside the system WebView.
-- **Engine.** Vite targets Chromium 111 for JavaScript, and Tailwind CSS 4 requires Chrome 111-class CSS. For supported edge-to-edge use, provision Android System WebView 144 or later. WebView 136 added fullscreen cutout and system-bar inset reporting. WebView 144 extends it to all WebViews. API 26 alone says nothing about the installed WebView or verified support. Record the provider and version with `adb shell dumpsys webviewupdate` when testing a device.
+- **Engine.** Vite targets Chromium 111 for JavaScript, and Tailwind CSS 4 requires Chrome 111-class CSS. Provision a current Android System WebView. The Android activity applies system bar, cutout, and keyboard insets to the native content root, so it does not depend on the WebView 144 CSS safe-area reporting change. Engine targets alone do not establish device compatibility. API 26 alone says nothing about the installed WebView or verified support. Record the provider and version with `adb shell dumpsys webviewupdate` when testing a device.
 - **Startup and input.** Check the debug APK after enabling airplane mode and disabling Wi-Fi and mobile data. On a device, verify opening the mobile menu, navigating from Home, system Back, portrait/landscape, and that system bars and cutouts leave controls reachable. Record installations, launches, and device versions separately from package builds.
 
 APKs appear under `src-tauri/gen/android/app/build/outputs/apk/`. For direct testing, run:

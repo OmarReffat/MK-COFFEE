@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { URL } from "node:url"
+import { URL } from 'node:url'
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 
 const android = new URL('../src-tauri/gen/android/app/src/main/', import.meta.url)
@@ -21,4 +21,14 @@ await copyFile(
   new URL('../src-tauri/android/data_extraction_rules.xml', import.meta.url),
   new URL('res/xml/mk_data_extraction_rules.xml', android),
 )
-await writeFile(manifestPath, updated)
+const mainActivity = /<activity(?=\s)[^>]*\bandroid:name="\.MainActivity"[^>]*>/
+assert.match(updated, mainActivity, 'Unexpected Tauri MainActivity declaration')
+const resized = updated.replace(mainActivity, (tag) => {
+  const cleaned = tag.replace(/\s+android:windowSoftInputMode="[^"]*"/, '')
+  return cleaned.replace('<activity', '<activity android:windowSoftInputMode="adjustResize"')
+})
+await copyFile(
+  new URL('../src-tauri/android/MainActivity.kt', import.meta.url),
+  new URL('java/com/mkcoffee/pos/MainActivity.kt', android),
+)
+await writeFile(manifestPath, resized)

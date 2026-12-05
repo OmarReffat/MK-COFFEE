@@ -69,3 +69,11 @@ Settings provides owner-authorized JSON selection, counts, duplicate detection, 
 CI exercises the packaged authentication screen, owner setup, navigation, signatures, Android 16 KB APK and native ELF alignment, and synthetic two-way backup portability. See the [test report](PHASE_02_TEST_REPORT.md) for the local baseline and hosted acceptance criteria. Platform outcomes are reported separately from implementation.
 
 The hosted run at revision 33efd08 passed Windows startup and owner setup, Android installation and offline authentication, 16 KB alignment, and both native cross-platform backup transfers. Each restored fixture reopened, authenticated, and retained its historical values. The final documentation records this verified revision. Native file-dialog workflows, clean NSIS installation, physical device operation, and power-loss behavior remain unverified. [Passing workflow](https://github.com/OmarReffat/MK-COFFEE/actions/runs/47536942782)
+
+## Phase 02.1 follow-up — Targeted bug fixes
+
+User administration displays localized inline errors for username format and duplicates, password policy, and missing roles. Client validation preserves the password and focuses the first invalid field. Rust still validates requests and enforces permissions. The SQLite provider and schema are unchanged.
+
+Login and first-run owner setup share a centered, width-limited layout. On short screens the page scrolls to keep setup and backup restore controls reachable. Android applies system bar, display cutout, and keyboard insets at the activity content root. New packaged runtime results are tracked in PR #2.
+
+Local verification passed ESLint, TypeScript, five frontend tests, the Vite build, and 16 Rust database tests. Offline Chromium smoke tests covered validation and password retention, centered desktop auth cards, and backup restore access in a shortened mobile viewport with simulated insets. Android system UI and keyboard behavior still require device verification.

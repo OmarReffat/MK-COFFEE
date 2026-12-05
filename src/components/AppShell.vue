@@ -45,7 +45,7 @@ watch(() => route.path, focusContent, { flush: 'post' })
     href="#main-content"
     @click.prevent="focusContent"
   >{{ t('skip') }}</a>
-  <div class="app-layout min-h-dvh" :class="{ 'sidebar-collapsed': sidebarCollapsed }">
+  <div class="app-layout viewport-insets min-h-dvh" :class="{ 'sidebar-collapsed': sidebarCollapsed }">
     <header class="shell-rail bg-mk-dark text-white" @keydown.esc="closeMenu">
       <div class="rail-heading flex items-center justify-between gap-2 p-4">
         <RouterLink to="/" class="flex items-center gap-3" :aria-label="'MK COFFEE — ' + t('home')" @click="route.path === '/' && focusContent()">
