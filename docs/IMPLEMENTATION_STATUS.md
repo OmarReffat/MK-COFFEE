@@ -24,8 +24,10 @@ Frontend dependency installation, strict type checking, linting, three Vitest te
 - Typed Arabic and English resources centralize presentation and direction. Arabic remains the default. Diagnostics expose only a stable code and a fixed source.
 - Workflows pin Rust and actions, audit npm dependencies, and check signed debug APKs and native launch separately from package creation.
 - Offline Chromium smoke at 1440, 390, and 320 pixels with simulated safe-area insets at 390 pixels, five frontend tests, lint, TypeScript, Vite build, npm audit, Rust formatting, and workflow lint passed locally. The ARM64 Android release rebuilt locally and passed package metadata and 16 KB APK alignment checks.
+- CI on Windows x64 passed release-mode Rust checks and tests and uploaded the NSIS installer. The packaged executable opened a native window, rendered Arabic Home, and navigated to Inventory through Windows UI Automation with external traffic directed to an unavailable proxy. Clean installation through NSIS remains unverified.
 - CI built the Android release and debug APKs for ARM64 and x86-64. The debug APK passed signature verification and was installed on a hosted Android API 35 x86-64 emulator. With airplane mode enabled and Wi-Fi and mobile data disabled, startup, RTL layout, touch navigation, hardware Back, and local WebView requests passed.
-- The emulator used Chromium WebView 124. It verified the basic flows listed above. System-bar and display-cutout inset behavior on the recommended WebView 144+ and physical handset testing remain pending. [Phase 01.1 checks](https://github.com/OmarReffat/MK-COFFEE/actions/runs/47448790693)
+- The emulator used Chromium WebView 124. It verified the basic flows listed above. System-bar and display-cutout inset behavior on the recommended WebView 144+ and physical handset testing remain pending. [Phase 01.1 checks](https://github.com/OmarReffat/MK-COFFEE/actions/runs/47453417650)
+- The native and browser checks passed on commit `4af53d4`. The follow-up records results in documentation.
 - Phase 02 proposes password-gated unlocking with distinct master password, database key, device key storage, and portable backup password. SQLCipher and business workflows remain pending.
 
 ## Repository baseline
