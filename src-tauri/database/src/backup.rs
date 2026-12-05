@@ -279,7 +279,13 @@ fn validate_snapshot(path: &Path) -> Result<()> {
         let mut statement = conn
             .prepare("SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY type, name")?;
         let entries = statement.query_map([], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            let definition: Option<String> = row.get(3)?;
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                definition.map(|sql| sql.replace("\r\n", "\n")),
+            ))
         })?;
         entries.collect()
     }
@@ -463,4 +469,51 @@ mod restore_tests {
             "target"
         );
     }
+}
+
+#[cfg(test)]
+#[test]
+fn accepts_windows_line_endings_without_accepting_schema_changes() {
+    use std::sync::Arc;
+    let dir = tempfile::tempdir().unwrap();
+    let source = Arc::new(Database::new(dir.path().to_owned()));
+    {
+        let mut connection = Connection::open(&source.path).unwrap();
+        connection
+            .pragma_update(None, "application_id", APPLICATION_ID)
+            .unwrap();
+        let windows_sql: Vec<_> = MIGRATIONS
+            .iter()
+            .map(|sql| sql.replace('\n', "\r\n"))
+            .collect();
+        let definitions: Vec<_> = windows_sql.iter().map(String::as_str).collect();
+        migrate(&mut connection, &definitions).unwrap();
+        let crlf: bool = connection.query_row(
+            "SELECT instr(sql, char(13) || char(10)) > 0 FROM sqlite_schema WHERE name = 'users'",
+            [],
+            |row| row.get(0),
+        ).unwrap();
+        assert!(crlf);
+    }
+    let password = uuid::Uuid::new_v4().to_string();
+    crate::auth::Auth::new(source.clone())
+        .setup("Synthetic owner", "owner", &password, &password)
+        .unwrap();
+    let mut archive = Vec::new();
+    source.write_backup(&mut archive).unwrap();
+    let target_dir = tempfile::tempdir().unwrap();
+    let target = Database::new(target_dir.path().to_owned());
+    target
+        .restore_prepared(target.prepare_backup(&mut archive.as_slice()).unwrap())
+        .unwrap();
+    source
+        .transaction(|tx| {
+            tx.execute_batch("CREATE TABLE unexpected (id INTEGER PRIMARY KEY)")?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        source.write_backup(&mut Vec::new()),
+        Err(BackupError::InvalidSnapshot)
+    );
 }
