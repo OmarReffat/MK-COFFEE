@@ -1,6 +1,21 @@
+use std::sync::Arc;
+use tauri::Manager;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .setup(|app| {
+            let database = Arc::new(mk_coffee_database::Database::new(
+                app.path().app_local_data_dir()?,
+            ));
+            app.manage(database.clone());
+            tauri::async_runtime::spawn_blocking(move || {
+                if let Err(code) = database.initialize() {
+                    eprintln!("MK COFFEE database initialization: {code:?}");
+                }
+            });
+            Ok(())
+        })
         .run(tauri::generate_context!())
         .expect("Failed to start MK COFFEE");
 }

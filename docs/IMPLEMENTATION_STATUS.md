@@ -33,3 +33,11 @@ Frontend dependency installation, strict type checking, linting, three Vitest te
 ## Repository baseline
 
 The repository originally contained a README and a Git ignore file. Permanent engineering rules are maintained in [AGENTS.md](../AGENTS.md).
+
+## Phase 02.1 — SQLite integration
+
+The new database crate owns bundled SQLite, staged creation, versioned migrations, serialized transactions, and app-private file access. Standard SQLite replaces the earlier proposal for SQLCipher in this phase. Existing encrypted or unidentified files are preserved. Android builds require an explicit automatic backup exclusion policy.
+
+Native platform builds and runtime checks are tracked separately from the database crate tests. The schema, authentication, permissions, backup/restore, and legacy import are separate checkpoints.
+
+Local verification passed five database tests with SQLite 3.54.1. The native feature tree resolved one SQLite provider using bundled SQLite.

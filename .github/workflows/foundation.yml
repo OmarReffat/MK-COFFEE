@@ -25,6 +25,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm audit --audit-level=high
+      - run: cargo test --locked -p mk-coffee-database --manifest-path src-tauri/Cargo.toml
       - run: npm run lint
       - run: npm test
       - run: npm run build
@@ -47,6 +48,7 @@ jobs:
       - run: npm run build
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
       - run: cargo check --release --locked --manifest-path src-tauri/Cargo.toml
+      - run: cargo test --release --locked -p mk-coffee-database --manifest-path src-tauri/Cargo.toml
       - run: cargo test --release --locked --manifest-path src-tauri/Cargo.toml
       - run: npm run tauri -- build --ci --bundles nsis -- --locked
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -96,6 +98,7 @@ jobs:
           rustup target add aarch64-linux-android x86_64-linux-android
       - run: npm ci
       - run: npm run tauri -- android init --ci --skip-targets-install
+      - run: node scripts/configure-android.mjs
       - run: npm run tauri -- icon src-tauri/icons/source.svg
       - if: matrix.profile == 'release'
         run: npm run tauri -- android build --apk --ci --target aarch64 x86_64
