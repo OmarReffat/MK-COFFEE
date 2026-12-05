@@ -33,3 +33,47 @@ Frontend dependency installation, strict type checking, linting, three Vitest te
 ## Repository baseline
 
 The repository originally contained a README and a Git ignore file. Permanent engineering rules are maintained in [AGENTS.md](../AGENTS.md).
+
+## Phase 02.1 — SQLite integration
+
+The new database crate owns bundled SQLite, staged creation, versioned migrations, serialized transactions, and app-private file access. Standard SQLite replaces the earlier proposal for SQLCipher in this phase. Existing encrypted or unidentified files are preserved. Android builds require an explicit automatic backup exclusion policy.
+
+Native platform builds and runtime checks are tracked separately from the database crate tests. The schema, authentication, permissions, backup/restore, and legacy import are separate checkpoints.
+
+Local verification passed five database tests with SQLite 3.54.1. The native feature tree resolved one SQLite provider using bundled SQLite.
+
+## Phase 02.2 — Schema and migrations
+
+Version 2 adds normalized tables for local access control, configuration, audit, catalog, inventory, purchasing, sales, shifts, and expenses. The migration fixture upgrades a version 1 file, preserves its ledger record, and verifies integer monetary and quantity precision plus foreign-key enforcement. Business workflows remain pending.
+
+## Phase 02.3 — Authentication checkpoint
+
+Owner setup, Argon2id storage, login, logout, manual lock, password change, and native session expiry are implemented. The app shell is gated by native session status. Version 3 adds account security revisions. Authentication tests use synthetic runtime-generated credentials. Platform startup and IPC smoke tests run in CI. Inactivity configuration and user administration are tracked with authorization. Backup restore on first run and device-specific password timing remain pending.
+
+## Phase 02.4 — User administration and permissions
+
+Version 4 seeds owner, manager, cashier, and inventory clerk grants. Rust verifies session revisions and role grants inside protected administration transactions. Settings supports user creation and edits, role assignment, activation, disabling, employee password resets, and inactivity configuration. The schema and native service protect the last active owner. Sidebar and direct route access reflect authenticated permissions. Nine database tests and the frontend build and smoke checks passed locally.
+
+Editable permission definitions, device-specific password benchmarks, and password-safe backup restore on first run remain pending. No real business data was used in tests.
+
+## Phase 02.5 — Portable backups and restore
+
+A versioned single-snapshot .mkb container uses SHA-256 and bounded input validation. The host tests verify consistent snapshot creation, damaged and malformed input rejection, successful restore, preserved accounts, and the local recovery copy. Settings has scoped native export, inspection, history, and explicit replacement confirmation. The first-run screen can restore a backup without creating a session. Android picker behavior, portable transfer in both directions, and interrupted-restore testing on both native platforms need verification. Automatic retention is deferred.
+
+## Phase 02.6 — Explicit legacy import
+
+Settings provides owner-authorized JSON selection, counts, duplicate detection, explicit staging confirmation, and a summary. Version 5 adds import metadata and staging tables. The format follows the original drinks, beans, invoices, expenses, openTables, and optional exportDate fields. Import takes a verified local recovery backup. Valuation, stock movement, tender, and date/time assumptions remain outside this checkpoint. Historical values are retained in staging and do not affect business workflows.
+
+## Phase 02.7 — Platform verification
+
+CI exercises the packaged authentication screen, owner setup, navigation, signatures, Android 16 KB APK and native ELF alignment, and synthetic two-way backup portability. See the [test report](PHASE_02_TEST_REPORT.md) for the local baseline and hosted acceptance criteria. Platform outcomes are reported separately from implementation.
+
+The hosted run at revision 33efd08 passed Windows startup and owner setup, Android installation and offline authentication, 16 KB alignment, and both native cross-platform backup transfers. Each restored fixture reopened, authenticated, and retained its historical values. The final documentation records this verified revision. Native file-dialog workflows, clean NSIS installation, physical device operation, and power-loss behavior remain unverified. [Passing workflow](https://github.com/OmarReffat/MK-COFFEE/actions/runs/47536942782)
+
+## Phase 02.1 follow-up — Targeted bug fixes
+
+User administration displays localized inline errors for username format and duplicates, password policy, and missing roles. Client validation preserves the password and focuses the first invalid field. Rust still validates requests and enforces permissions. The SQLite provider and schema are unchanged.
+
+Login and first-run owner setup share a centered, width-limited layout. On short screens the page scrolls to keep setup and backup restore controls reachable. Android applies system bar, display cutout, and keyboard insets at the activity content root. New packaged runtime results are tracked in PR #2.
+
+Local verification passed ESLint, TypeScript, five frontend tests, the Vite build, and 16 Rust database tests. Offline Chromium smoke tests covered validation and password retention, centered desktop auth cards, and backup restore access in a shortened mobile viewport with simulated insets. Android system UI and keyboard behavior still require device verification.

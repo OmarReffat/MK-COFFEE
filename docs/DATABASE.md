@@ -1,0 +1,19 @@
+# Database foundation
+
+The native database crate uses `rusqlite` with its `bundled` feature. The app resolves the platform-local data root through Tauri and opens `mkcoffee.db` beneath it. Windows uses the current user's local app data for `com.mkcoffee.pos`. Android uses the application-private data directory returned by the native activity. The generated Android manifest disables automatic backup and supplies cloud and device transfer exclusions.
+
+Startup uses a blocking task and manages a single connection behind a mutex. Write transactions begin IMMEDIATE, commit on success, and roll back on error. Foreign keys are enabled, the busy timeout is five seconds, and synchronous durability is FULL. New databases use SQLite's default DELETE rollback journal. WAL is deferred until its backup and restore lifecycle is designed. Closing the last native database owner drops its connection and releases its resources.
+
+First creation stages a migrated file in the target directory, flushes it, then publishes it without replacing an existing file. Unix directories and temporary database files use restrictive permissions. Windows relies on the user-local directory ACL. Existing files must have a SQLite header and the MK COFFEE application ID. The module rejects unfamiliar files, failed integrity checks, unavailable storage, and newer schema versions. It does not repair or overwrite them.
+
+The database is unencrypted. Anyone with sufficient filesystem access can read or modify it outside the app. IPC never exposes SQL or the internal path. The schema and authentication checkpoints build on this boundary.
+
+## Schema version 2
+
+Users, roles, permissions, and their assignment tables establish local authorization. Settings, audit events, and backup history hold application metadata. Product variants have a unit and price independent of other variants. Versioned recipes and signed inventory movements reference inventory items. Suppliers and purchases own purchase lines. Cafe tables and shifts can be linked to orders. Invoices retain historical names, totals, unit prices and optional costs independently of catalog edits. They can link to a reversed invoice. Payments are associated with invoices and may link to register transactions. Expenses retain a separate business date and optional category.
+
+Entity IDs are UUID strings. The schema checks length, and repositories must generate and validate UUIDs. UTC timestamps and local business dates are separate. EGP is the default currency. Values use integer minor units, and quantities use six decimal places in their associated unit. A quarter-unit is 250000 microunits. Boundary conversion must reject values that cannot be represented exactly. Rounding rules, accounting reversal semantics, and tender methods must be resolved in the relevant workflow before writes are enabled.
+
+Each upgrade executes in one IMMEDIATE transaction. Version 1 creates the migration ledger. Version 2 creates domain tables. Each applied version updates the ledger and SQLite user version in the same transaction.
+
+Version 3 introduces security revisions. Version 4 seeds the permission catalog and role grants. Version 5 adds legacy import metadata and staging records. An advisory OS lock in the private directory serializes app instances so a second instance cannot retain an open connection across restore.

@@ -1,0 +1,113 @@
+use mk_coffee_database::{
+    auth::{Auth, Status},
+    Database,
+};
+use std::{
+    env,
+    fs::{File, OpenOptions},
+    io,
+    path::PathBuf,
+    sync::Arc,
+    time::Instant,
+};
+use uuid::Uuid;
+
+const INVOICE_ID: &str = "00000000-0000-4000-8000-000000000001";
+const ITEM_ID: &str = "00000000-0000-4000-8000-000000000002";
+
+fn main() {
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    let [operation, origin, directory, archive] = args.as_slice() else {
+        panic!("usage: portability_fixture create|verify windows|android DATA_DIR BACKUP");
+    };
+    let origin = origin.to_str().expect("synthetic origin");
+    assert!(matches!(origin, "windows" | "android"));
+    let directory = PathBuf::from(directory);
+    assert!(!directory.exists(), "Use a new synthetic fixture directory");
+    let db = Arc::new(Database::new(directory));
+    let auth = Auth::new(db.clone());
+    let data = format!("Synthetic fixture from {origin}");
+    let credential = Uuid::new_v5(&Uuid::NAMESPACE_OID, data.as_bytes()).to_string();
+    let start = Instant::now();
+    match operation.to_str() {
+        Some("create") => {
+            assert!(matches!(
+                auth.setup(&data, "fixture", &credential, &credential)
+                    .unwrap(),
+                Status::Authenticated { .. }
+            ));
+            println!(
+                "Synthetic Argon2id owner setup: {} ms",
+                start.elapsed().as_millis()
+            );
+            db.transaction(|tx| {
+                tx.execute(
+                    "INSERT INTO invoices (id, business_date, issued_at, currency, total_minor)
+                     VALUES (?1, '2026-12-05', '2026-12-05T00:00:00Z', 'EGP', 2550)", [INVOICE_ID],
+                )?;
+                tx.execute(
+                    "INSERT INTO invoice_items (id, invoice_id, name_snapshot, quantity_microunits, unit_price_minor, total_minor, historical_cost_minor)
+                     VALUES (?1, ?2, ?3, 250000, 10200, 2550, 425)", [ITEM_ID, INVOICE_ID, &data],
+                )?;
+                Ok(())
+            }).unwrap();
+            let manifest = auth
+                .export_backup(|source| {
+                    let mut destination = OpenOptions::new()
+                        .create_new(true)
+                        .write(true)
+                        .open(archive)?;
+                    io::copy(source, &mut destination)?;
+                    destination.sync_all()
+                })
+                .unwrap();
+            println!(
+                "Created synthetic schema {} fixture with SQLite {}",
+                manifest.schema_version,
+                db.sqlite_version().unwrap()
+            );
+        }
+        Some("verify") => {
+            let mut file = File::open(archive).expect("existing synthetic fixture");
+            let (backup, actor) = auth.prepare_restore(&mut file).unwrap();
+            assert!(actor.is_none());
+            auth.restore(backup, None).unwrap();
+            assert_eq!(auth.status(false), Ok(Status::Locked));
+
+            // Create a new database and auth service to verify the promoted file and its records
+            // survive closing all application connections.
+            let directory = PathBuf::from(&args[2]);
+            drop(auth);
+            drop(db);
+            let db = Arc::new(Database::new(directory));
+            let auth = Auth::new(db.clone());
+            let start = Instant::now();
+            let Status::Authenticated { user, .. } = auth.login("fixture", &credential).unwrap()
+            else {
+                panic!("expected restored account");
+            };
+            println!(
+                "Synthetic Argon2id verification: {} ms",
+                start.elapsed().as_millis()
+            );
+            assert_eq!(user.display_name, data);
+            db.transaction(|tx| {
+                let expected = (data, 250000_i64, 2550_i64, 425_i64, "2026-12-05".to_owned(), "EGP".to_owned());
+                let actual = tx.query_row(
+                    "SELECT item.name_snapshot, item.quantity_microunits, invoice.total_minor,
+                     item.historical_cost_minor, invoice.business_date, invoice.currency
+                     FROM invoice_items item JOIN invoices invoice ON item.invoice_id = invoice.id WHERE item.id = ?1",
+                    [ITEM_ID], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?)),
+                )?;
+                assert_eq!(actual, expected);
+                Ok(())
+            }).unwrap();
+            println!(
+                "Verified {origin} backup records and login on {} with SQLite {}",
+                env::consts::OS,
+                db.sqlite_version().unwrap()
+            );
+        }
+        _ => panic!("invalid synthetic operation"),
+    }
+}

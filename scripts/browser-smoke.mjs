@@ -34,6 +34,27 @@ try {
       })
     })
     const page = await context.newPage()
+    await page.addInitScript(() => {
+      const state = new URL(globalThis.location.href).searchParams.get('auth') ?? 'authenticated'
+      const user = { id: 'fixture', username: 'tester', displayName: 'Test' }
+      Object.defineProperty(globalThis, '__TAURI_INTERNALS__', {
+        value: {
+          invoke: async (command, { request }) => {
+            if (command === 'auth_action') {
+              return { state, permissions: ['inventory.read', 'pos.sell', 'settings.manage'], user }
+            }
+            if (command === 'admin_action' && request.type === 'read') {
+              return { users: [{ ...user, active: true, roles: ['owner'] }], roles: ['owner'], inactivitySeconds: 300 }
+            }
+            if (command === 'admin_action' && request.type === 'save_user') {
+              if (request.username === 'taken') throw 'duplicate_username'
+              if (request.username === 'staff._-' && request.roles.includes('owner') && request.password.length >= 12) return
+            }
+            throw new Error('Unexpected test command')
+          },
+        },
+      })
+    })
     page.on('pageerror', () => failures.push('Uncaught browser error'))
     page.on('console', (message) => {
       if (message.type() === 'error') failures.push('Browser console error')
@@ -97,6 +118,53 @@ try {
     await main.getByRole('heading', { name: 'الرئيسية' }).waitFor()
     await page.goto(origin + '/#/unknown')
     await page.waitForURL(origin + '/#/')
+    if (width === 1440) {
+      await page.goto(origin + '/#/settings')
+      await page.getByRole('button', { name: 'مستخدم جديد' }).click()
+      const form = page.locator('form[novalidate]')
+      const username = form.locator('input[dir=ltr]')
+      const password = form.locator('input[type=password]')
+      const save = form.getByRole('button', { name: 'حفظ' })
+      await form.locator('input').first().fill('Synthetic staff')
+      await username.fill('غير صالح')
+      await password.fill('short')
+      await save.click()
+      assert.equal(await form.getByRole('alert').count(), 3)
+      assert.equal(await username.evaluate((input) => document.activeElement === input), true)
+      assert.equal(await password.inputValue(), 'short')
+      await password.fill('synthetic-password')
+      await form.locator('fieldset input').check()
+      await username.fill('TESTER')
+      await save.click()
+      assert.match(await form.getByRole('alert').textContent(), /مستخدم بالفعل/)
+      await username.fill('taken')
+      await save.click()
+      await form.getByRole('alert').waitFor()
+      assert.equal(await password.inputValue(), 'synthetic-password')
+      await username.fill('Staff._-')
+      await save.click()
+      await form.waitFor({ state: 'hidden' })
+
+      for (const state of ['locked', 'setup']) {
+        await page.goto(origin + '/?auth=' + state)
+        await main.locator('form').first().waitFor()
+        await page.evaluate(() => document.fonts.ready.then(() => true))
+        const card = await main.locator(':scope > section').boundingBox()
+        assert.ok(card.width <= 448 && card.width >= 320)
+        assert.ok(Math.abs(card.x + card.width / 2 - width / 2) < 2)
+        assert.ok(Math.abs(card.y + card.height / 2 - 400) < 2, state + JSON.stringify(card))
+      }
+    }
+    if (width === 390) {
+      // Keep the simulated top and bottom insets active as a soft keyboard would reduce the viewport.
+      await page.setViewportSize({ width, height: 340 })
+      await page.goto(origin + '/?auth=setup')
+      await main.locator('summary').click()
+      const restore = page.getByRole('button', { name: 'اختيار نسخة للاستعادة' })
+      await restore.scrollIntoViewIfNeeded()
+      assert.ok(await page.evaluate(() => globalThis.scrollY > 0))
+      assert.ok((await restore.boundingBox()).y >= 32)
+    }
     assert.deepEqual(failures, [])
     await context.close()
     process.stdout.write(`Passed offline browser smoke at ${width}px\n`)

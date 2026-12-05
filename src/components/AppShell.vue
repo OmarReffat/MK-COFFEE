@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { Coffee, Menu, PanelRightClose, PanelRightOpen, X } from '@lucide/vue'
-import { nextTick, ref, watch } from 'vue'
+import { computed, inject, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { canAccess } from '../auth/permissions'
 import { t } from '../localization'
 import { home, sections } from '../router/sections'
 
-const navigation = [home, ...sections]
+const allowed = inject(canAccess, () => false)
+const navigation = computed(() => [home, ...sections.filter(item => allowed(item.permission))])
 const menuOpen = ref(false)
 const sidebarCollapsed = ref(false)
 const content = ref<HTMLElement | null>(null)
@@ -43,7 +45,7 @@ watch(() => route.path, focusContent, { flush: 'post' })
     href="#main-content"
     @click.prevent="focusContent"
   >{{ t('skip') }}</a>
-  <div class="app-layout min-h-dvh" :class="{ 'sidebar-collapsed': sidebarCollapsed }">
+  <div class="app-layout viewport-insets min-h-dvh" :class="{ 'sidebar-collapsed': sidebarCollapsed }">
     <header class="shell-rail bg-mk-dark text-white" @keydown.esc="closeMenu">
       <div class="rail-heading flex items-center justify-between gap-2 p-4">
         <RouterLink to="/" class="flex items-center gap-3" :aria-label="'MK COFFEE — ' + t('home')" @click="route.path === '/' && focusContent()">

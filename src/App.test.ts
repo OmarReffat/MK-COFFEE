@@ -1,3 +1,4 @@
+import { authTransport } from './auth/transport'
 import { createPinia } from 'pinia'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createApp, nextTick } from 'vue'
@@ -25,7 +26,12 @@ async function mountApp() {
 
   document.body.append(root)
   await router.isReady()
+  app.provide(authTransport, async () => ({
+    state: 'authenticated', permissions: sections.map(section => section.permission), user: { id: 'synthetic', username: 'tester', displayName: 'Test' },
+  }))
   app.mount(root)
+  await Promise.resolve()
+  await nextTick()
   cleanup = () => {
     app.unmount()
     root.remove()
@@ -44,7 +50,7 @@ describe('application shell', () => {
   it('renders and labels every planned module when navigating', async () => {
     const { get, router } = await mountApp()
 
-    for (const section of sections) {
+    for (const section of sections.filter(section => section.path !== '/settings')) {
       await router.push(section.path)
       expect(get('h1').textContent).toBe(t(section.title))
       expect(get('main').textContent).toContain('هذا القسم لم يُنفّذ بعد.')

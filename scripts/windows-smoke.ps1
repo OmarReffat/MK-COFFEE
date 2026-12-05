@@ -41,6 +41,21 @@ try {
     $inventory = [System.Windows.Automation.AndCondition]::new($inventoryName, $link)
     $pending = [System.Windows.Automation.PropertyCondition]::new($byName, 'هذا القسم لم يُنفّذ بعد.')
 
+    $checkboxType = [System.Windows.Automation.PropertyCondition]::new($byType, [System.Windows.Automation.ControlType]::CheckBox)
+    $show = Wait-ForElement $window $checkboxType 'the first-run password visibility control'
+    $show.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    $editType = [System.Windows.Automation.PropertyCondition]::new($byType, [System.Windows.Automation.ControlType]::Edit)
+    $fields = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $editType)
+    if ($fields.Count -ne 4) { throw 'Owner setup did not expose four accessible input fields' }
+    $syntheticPassword = [guid]::NewGuid().ToString()
+    $values = @('Synthetic Owner', 'tester', $syntheticPassword, $syntheticPassword)
+    for ($index = 0; $index -lt $values.Count; $index++) {
+        $fields[$index].GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($values[$index])
+    }
+    $setupName = [System.Windows.Automation.PropertyCondition]::new($byName, 'إنشاء حساب المالك')
+    $buttonType = [System.Windows.Automation.PropertyCondition]::new($byType, [System.Windows.Automation.ControlType]::Button)
+    $submit = Wait-ForElement $window ([System.Windows.Automation.AndCondition]::new($setupName, $buttonType)) 'the owner setup button'
+    $submit.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-ForElement $window $homeCondition 'the Arabic home screen' | Out-Null
     $inventoryLink = Wait-ForElement $window $inventory 'the inventory link'
     $inventoryLink.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()

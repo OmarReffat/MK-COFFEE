@@ -15,8 +15,10 @@ Open `http://localhost:1420`. Run `npm run lint`, `npm run typecheck`, `npm test
 
 - [Engineering rules](AGENTS.md)
 - [Implementation status](docs/IMPLEMENTATION_STATUS.md)
-- [Architecture and SQLCipher integration strategy](docs/ARCHITECTURE.md)
+- [Architecture and local persistence](docs/ARCHITECTURE.md)
 - [Windows and Android build guide](docs/BUILD_GUIDE.md)
 - [Roadmap](docs/ROADMAP.md)
+
+Phase 02 uses bundled, unencrypted SQLite. It adds owner setup, local authentication, user management, portable backups and staged legacy import. See the [database design](docs/DATABASE.md), [recovery guide](docs/RECOVERY_GUIDE.md), and [test report](docs/PHASE_02_TEST_REPORT.md).
 
 The original business reference is tracked under the literal filename `MK%20COFFEE.html`. It is separate from the Vite entry point and contains its own legacy dependencies.

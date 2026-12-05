@@ -6,12 +6,12 @@ import {
 export const home = { path: '/', title: 'home', icon: Coffee } as const
 
 export const sections = [
-  { path: '/pos', title: 'pos', width: 'full', icon: ShoppingCart },
-  { path: '/tables', title: 'tables', icon: Armchair },
-  { path: '/inventory', title: 'inventory', width: 'full', icon: Boxes },
-  { path: '/products', title: 'products', icon: Package },
-  { path: '/purchases', title: 'purchases', icon: ClipboardList },
-  { path: '/expenses', title: 'expenses', icon: CreditCard },
-  { path: '/reports', title: 'reports', icon: CircleDollarSign },
-  { path: '/settings', title: 'settings', icon: Settings },
+  { path: '/pos', title: 'pos', permission: 'pos.sell', width: 'full', icon: ShoppingCart },
+  { path: '/tables', title: 'tables', permission: 'tables.manage', icon: Armchair },
+  { path: '/inventory', title: 'inventory', permission: 'inventory.read', width: 'full', icon: Boxes },
+  { path: '/products', title: 'products', permission: 'products.read', icon: Package },
+  { path: '/purchases', title: 'purchases', permission: 'purchases.read', icon: ClipboardList },
+  { path: '/expenses', title: 'expenses', permission: 'expenses.read', icon: CreditCard },
+  { path: '/reports', title: 'reports', permission: 'reports.sales.read', icon: CircleDollarSign },
+  { path: '/settings', title: 'settings', permission: 'settings.manage', icon: Settings },
 ] as const
