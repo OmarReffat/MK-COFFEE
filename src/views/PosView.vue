@@ -223,10 +223,10 @@ onMounted(load)
         <h2 id="checkout-title" class="text-xl font-black">{{ t('checkout') }}</h2>
         <OrderTotals :totals="current.totals" />
         <label class="grid gap-1 font-bold">{{ t('paymentMethod') }}
-          <select v-model="method" class="pos-input" :disabled="busy"><option v-for="entry in methods" :key="entry" :value="entry">{{ t(entry) }}</option></select>
+          <select v-model="method" class="pos-input" :disabled="busy" @change="error = undefined"><option v-for="entry in methods" :key="entry" :value="entry">{{ t(entry) }}</option></select>
         </label>
         <label v-if="method === 'cash'" class="grid gap-1 font-bold">{{ t('cashReceived') }}
-          <input v-model="cash" autofocus inputmode="decimal" class="pos-input" dir="ltr" :disabled="busy" />
+          <input v-model="cash" autofocus inputmode="decimal" class="pos-input" dir="ltr" :disabled="busy" @input="error = undefined" />
         </label>
         <p v-if="method === 'cash' && cashChange !== null" class="font-bold">{{ t('changeDue') }} <bdi>{{ money(cashChange) }}</bdi></p>
         <p v-if="error" role="alert" class="text-mk-red">{{ t(error) }}</p>

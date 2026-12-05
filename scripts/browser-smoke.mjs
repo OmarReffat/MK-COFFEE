@@ -309,7 +309,7 @@ try {
     async function posScreenshot(scene) {
       if (!screenshots || width === 320) return
       await page.evaluate(() => document.fonts.ready.then(() => true))
-      await page.screenshot({ path: resolve(screenshots, scene + '-' + (width === 1440 ? 'desktop' : 'mobile') + '.png') })
+      await page.screenshot({ path: resolve(screenshots, scene + '-' + (width === 1440 ? 'desktop' : 'mobile') + '.png'), animations: 'disabled' })
     }
     await posScreenshot('pos-cream')
     await page.getByRole('button', { name: 'الوضع الداكن' }).click()
@@ -329,6 +329,10 @@ try {
     await main.getByRole('combobox', { name: 'عرض الورق' }).selectOption('58')
     assert.equal(await receipt.getAttribute('data-width'), '58')
     await posScreenshot('receipt-arabic-58')
+    if (screenshots && width === 1440) {
+      const pdf = await page.pdf({ path: resolve(screenshots, 'synthetic-receipt-58mm.pdf'), preferCSSPageSize: true })
+      assert.ok(pdf.length > 1024)
+    }
     await page.getByRole('button', { name: 'اللغة: English' }).click()
     await main.getByRole('combobox', { name: 'Paper width' }).selectOption('80')
     await receipt.getByText('Synthetic coffee').waitFor()

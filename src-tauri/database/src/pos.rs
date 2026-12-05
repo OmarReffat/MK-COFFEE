@@ -1039,4 +1039,99 @@ mod tests {
         );
         assert_eq!(next.summary.number, invoice.summary.number + 1);
     }
+    #[test]
+    fn cancellation_keeps_history_and_free_checkout_records_settlement() {
+        let dir = tempfile::tempdir().unwrap();
+        let (auth, db, _) = owner(dir.path());
+        let category = category(&auth);
+        let product = product(&auth, &category, "Sample", 100);
+        assert!(matches!(
+            auth.catalog_action(CatalogAction::SaveProduct {
+                id: None,
+                name: "Invalid image".into(),
+                translated_name: None,
+                category_id: category.clone(),
+                price_minor: 100,
+                cost_minor: None,
+                active: true,
+                image: ImageEdit::Replace {
+                    data: "data:image/png;base64,AAAA".into()
+                },
+            }),
+            Err(AuthError::InvalidImage)
+        ));
+        let table = auth.table_action(TableAction::Read).unwrap().remove(0);
+        let id = Uuid::new_v4().to_string();
+        let record = line(&auth, &id, Some(&table.id), 0, &product, 1).unwrap();
+        let cancellation = |reason: &str| PosAction::Cancel {
+            id: id.clone(),
+            revision: record.revision,
+            reason: reason.into(),
+        };
+        assert!(matches!(
+            auth.pos_action(cancellation(" ")),
+            Err(AuthError::InvalidReason)
+        ));
+        auth.pos_action(cancellation("Synthetic cancellation"))
+            .unwrap();
+        assert!(auth.table_action(TableAction::Read).unwrap()[0]
+            .order_opened_at
+            .is_none());
+        assert!(matches!(
+            line(&auth, &id, Some(&table.id), record.revision, &product, 2),
+            Err(AuthError::OrderClosed)
+        ));
+        assert!(matches!(
+            auth.catalog_action(CatalogAction::DeleteProduct {
+                id: product.clone()
+            }),
+            Err(AuthError::CatalogInUse)
+        ));
+        assert!(matches!(
+            auth.catalog_action(CatalogAction::DeleteCategory { id: category }),
+            Err(AuthError::CatalogInUse)
+        ));
+        db.transaction(|tx| {
+            assert_eq!(
+                tx.query_row("SELECT cancel_reason FROM orders WHERE id=?1", [&id], |r| r
+                    .get::<_, String>(0))?,
+                "Synthetic cancellation"
+            );
+            Ok(())
+        })
+        .unwrap();
+        let free_id = Uuid::new_v4().to_string();
+        let free = line(&auth, &free_id, None, 0, &product, 1).unwrap();
+        let free = order_response(
+            auth.pos_action(PosAction::Discount {
+                id: free_id.clone(),
+                revision: free.revision,
+                kind: DiscountKind::Percent,
+                value: 10000,
+            })
+            .unwrap(),
+        );
+        let invoice = paid(
+            auth.pos_action(PosAction::Checkout {
+                id: free_id,
+                revision: free.revision,
+                method: Method::Cash,
+                received_minor: Some(0),
+            })
+            .unwrap(),
+        );
+        assert_eq!(invoice.summary.total_minor, 0);
+        assert_eq!(invoice.change_minor, Some(0));
+        db.transaction(|tx| {
+            assert_eq!(
+                tx.query_row("SELECT amount_minor FROM payments WHERE pos=1", [], |r| r
+                    .get::<_, i64>(
+                    0
+                ))?,
+                0
+            );
+            Ok(())
+        })
+        .unwrap();
+    }
 }
