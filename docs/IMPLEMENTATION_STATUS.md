@@ -1,0 +1,35 @@
+# MK COFFEE implementation status
+
+## Phase 01 — Project foundation
+
+- The Vue, Vite, strict TypeScript, Pinia, Vue Router, and Tailwind shell is implemented with Arabic RTL, desktop sidebar, mobile menu, and locally bundled font and icons.
+- POS, Tables, Inventory, Products, Purchases, Expenses, Reports, and Settings navigate to pages that explicitly mark the modules as pending.
+- The legacy reference was added on `main` under the literal filename `MK%20COFFEE.html`. It remains byte-for-byte unchanged. Its color palette informs the new theme. Business-logic migration is outside this phase.
+- The Tauri 2 Rust backend packages the frontend and has no persistence, external runtime service, or business IPC commands.
+- Windows and Android build jobs are defined. See the [build guide](BUILD_GUIDE.md) for toolchain requirements and artifacts.
+- SQLCipher, key management, password-protected backups, and business workflows are pending. See the [architecture](ARCHITECTURE.md) for the native SQLCipher evaluation and acceptance tests.
+
+## Verification
+
+Frontend dependency installation, strict type checking, linting, three Vitest tests, and the production build passed locally. Headless Chromium verified the production shell at 1280, 390, and 320 pixels, including RTL, responsive navigation, route reloads, and Cairo font loading under the production content security policy. No external requests were observed. Local Linux Rust check and test attempts stopped at missing GLib development metadata. The npm audit and workflow lint also passed.
+
+- Windows x64 MSVC Rust formatting, check, and tests passed in GitHub Actions. The release job built and uploaded an unsigned NSIS installer with the offline WebView2 installer.
+- Android ARM64 was built and packaged locally as an unsigned release APK. APK inspection confirmed the app ID, minimum SDK 26, and ARM64 native library. The package passed the 16 KB alignment check.
+- GitHub Actions built and uploaded the unsigned Android release APK for ARM64 and x86-64. The hosted native builds used commit `156901b`. The follow-up adds documentation and frontend license notices.
+- Native installation and runtime testing on a Windows workstation and an Android device or emulator remain pending. [Native build workflow](https://github.com/OmarReffat/MK-COFFEE/actions/runs/47441189199)
+
+## Phase 01.1 — Foundation hardening
+
+- The desktop rail collapses, route metadata controls content width, and mobile navigation supports keyboard focus and Escape. POS and inventory use the full-width shell.
+- Typed Arabic and English resources centralize presentation and direction. Arabic remains the default. Diagnostics expose only a stable code and a fixed source.
+- Workflows pin Rust and actions, audit npm dependencies, and check signed debug APKs and native launch separately from package creation.
+- Offline Chromium smoke at 1440, 390, and 320 pixels with simulated safe-area insets at 390 pixels, five frontend tests, lint, TypeScript, Vite build, npm audit, Rust formatting, and workflow lint passed locally. The ARM64 Android release rebuilt locally and passed package metadata and 16 KB APK alignment checks.
+- CI on Windows x64 passed release-mode Rust checks and tests and uploaded the NSIS installer. The packaged executable opened a native window, rendered Arabic Home, and navigated to Inventory through Windows UI Automation with external traffic directed to an unavailable proxy. Clean installation through NSIS remains unverified.
+- CI built the Android release and debug APKs for ARM64 and x86-64. The debug APK passed signature verification and was installed on a hosted Android API 35 x86-64 emulator. With airplane mode enabled and Wi-Fi and mobile data disabled, startup, RTL layout, touch navigation, hardware Back, and local WebView requests passed.
+- The emulator used Chromium WebView 124. It verified the basic flows listed above. System-bar and display-cutout inset behavior on the recommended WebView 144+ and physical handset testing remain pending. [Phase 01.1 checks](https://github.com/OmarReffat/MK-COFFEE/actions/runs/47453417650)
+- The native and browser checks passed on commit `4af53d4`. The follow-up records results in documentation.
+- Phase 02 proposes password-gated unlocking with distinct master password, database key, device key storage, and portable backup password. SQLCipher and business workflows remain pending.
+
+## Repository baseline
+
+The repository originally contained a README and a Git ignore file. Permanent engineering rules are maintained in [AGENTS.md](../AGENTS.md).

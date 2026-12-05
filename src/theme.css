@@ -1,0 +1,78 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Cairo Variable", sans-serif;
+  --color-mk-bg: #f5f1eb;
+  --color-mk-dark: #251812;
+  --color-mk-brown: #563626;
+  --color-mk-light-brown: #65432f;
+  --color-mk-gold: #c89b55;
+  --color-mk-muted: #796e65;
+  --color-mk-line: #e8dfd5;
+  --color-mk-green: #28734b;
+  --color-mk-red: #a43b32;
+}
+
+body {
+  background: var(--color-mk-bg);
+  color: var(--color-mk-dark);
+}
+
+.app-layout {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+.nav-link.is-current {
+  background: var(--color-mk-gold);
+  color: var(--color-mk-dark);
+}
+
+:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+.desktop-toggle {
+  display: none;
+}
+
+@media (width >= 48rem) {
+  .app-layout {
+    display: grid;
+    grid-template-columns: 16rem minmax(0, 1fr);
+  }
+
+  .shell-rail {
+    position: sticky;
+    inset-block-start: env(safe-area-inset-top);
+    height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    overflow-y: auto;
+  }
+
+  .desktop-toggle {
+    display: grid;
+  }
+
+  .sidebar-collapsed {
+    grid-template-columns: 5rem minmax(0, 1fr);
+  }
+
+  .sidebar-collapsed .rail-heading {
+    flex-direction: column;
+  }
+
+  .sidebar-collapsed .rail-label {
+    display: none;
+  }
+
+  .sidebar-collapsed .nav-link {
+    justify-content: center;
+  }
+}
+
+@media (width < 48rem) {
+  .app-navigation.menu-closed {
+    display: none;
+  }
+}

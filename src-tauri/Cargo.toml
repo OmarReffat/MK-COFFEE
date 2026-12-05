@@ -1,0 +1,18 @@
+[package]
+name = "mk-coffee"
+version = "0.1.0"
+description = "Offline coffee shop management"
+edition = "2021"
+
+[lib]
+name = "mk_coffee_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+
+[dev-dependencies]
+serde_json = "1"
