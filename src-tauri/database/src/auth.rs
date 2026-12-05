@@ -33,6 +33,23 @@ pub enum AuthError {
     UnknownTable,
     TableHasHistory,
     InactiveTable,
+    OccupiedTable,
+    InvalidCatalog,
+    CatalogInUse,
+    InvalidImage,
+    ProductUnavailable,
+    OrderMissing,
+    OrderClosed,
+    StaleOrder,
+    EmptyOrder,
+    InvalidQuantity,
+    InvalidDiscount,
+    InvalidPayment,
+    InsufficientCash,
+    InvalidReason,
+    InvalidFilter,
+    TotalLimit,
+    PrintUnavailable,
 }
 
 impl From<DatabaseError> for AuthError {

@@ -17,3 +17,9 @@ Entity IDs are UUID strings. The schema checks length, and repositories must gen
 Each upgrade executes in one IMMEDIATE transaction. Version 1 creates the migration ledger. Version 2 creates domain tables. Each applied version updates the ledger and SQLite user version in the same transaction.
 
 Version 3 introduces security revisions. Version 4 seeds the permission catalog and role grants. Version 5 adds legacy import metadata and staging records. Version 6 extends café tables with unique numbers, service and active flags, and timestamps. Eight default tables are inserted only when a new database is staged for first creation. An advisory OS lock in the private directory serializes app instances so a second instance cannot retain an open connection across restore.
+
+## Schema version 7
+
+The migration adds unit sale metadata, catalog image payloads, order state and revisions, and receipt snapshots. Tests verify the single-open-order constraint and atomic invoice/payment writes. Invoices and payments use unique partial indexes for the POS lifecycle. The migration preserves pre-POS orders and payment rows with their existing foreign keys. It enables zero-value payments for numbered POS invoices when the authorized discount covers the full amount.
+
+Archives from schema 5, 6 and 7 remain compatible with the version 1 container. Older schemas are validated against their own definitions and migrated on the staging copy. Prices, order snapshots, invoice numbering, and images are included in backups. Data and backups remain plaintext pending Phase 09.

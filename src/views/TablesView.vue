@@ -155,6 +155,7 @@ onUnmounted(() => {
       </button>
     </header>
 
+    <p v-if="route.query.saved" role="status" class="text-mk-green">{{ t('orderSaved') }}</p>
     <p v-if="error" class="surface p-3 text-mk-red" role="alert">{{ t(error) }}</p>
     <button v-if="error && !tableStore.loaded" type="button" class="ui-button w-fit px-4" :disabled="tableStore.busy" @click="load">{{ t('retry') }}</button>
     <p v-if="tableStore.busy && !tableStore.loaded" class="surface p-4" role="status">{{ t('working') }}</p>
@@ -170,7 +171,7 @@ onUnmounted(() => {
 
       <ul v-if="visibleTables.length" class="table-grid">
         <li v-for="table in visibleTables" :key="table.id" class="min-w-0">
-          <TableCard :table="table" :actionable="table.active || canConfigure" :disabled="tableStore.busy" @manage="open($event, table)" />
+          <TableCard :table="table" :sell="allowed('pos.sell')" :actionable="table.active || canConfigure" :disabled="tableStore.busy" @manage="open($event, table)" />
         </li>
       </ul>
       <p v-else class="surface p-5 text-mk-muted" role="status">{{ t(filter === 'total' ? 'noTables' : 'noTablesInFilter') }}</p>
@@ -215,15 +216,15 @@ onUnmounted(() => {
         </template>
 
         <div v-else-if="selected" class="grid gap-2">
-          <button v-if="selected.active" type="button" autofocus class="ui-primary px-4" :disabled="tableStore.busy"
+          <button v-if="selected.active && !selected.orderOpenedAt" type="button" autofocus class="ui-primary px-4" :disabled="tableStore.busy"
             @click="apply({ type: 'set_service', id: selected.id, outOfService: !selected.outOfService })">
             {{ t(selected.outOfService ? 'returnTableToService' : 'takeTableOutOfService') }}
           </button>
           <template v-if="canConfigure">
             <button type="button" data-dialog-focus class="ui-button px-4" :disabled="tableStore.busy" @click="mode = 'form'">{{ t('editTable') }}</button>
-            <button v-if="selected.active" type="button" class="ui-button px-4" :disabled="tableStore.busy" @click="confirm('deactivate')">{{ t('deactivateTable') }}</button>
-            <button v-else type="button" class="ui-primary px-4" :disabled="tableStore.busy" @click="apply({ type: 'set_active', id: selected.id, active: true })">{{ t('reactivateTable') }}</button>
-            <button type="button" class="ui-button px-4 font-bold text-mk-red" :disabled="tableStore.busy" @click="confirm('delete')">{{ t('deleteTable') }}</button>
+            <button v-if="selected.active && !selected.orderOpenedAt" type="button" class="ui-button px-4" :disabled="tableStore.busy" @click="confirm('deactivate')">{{ t('deactivateTable') }}</button>
+            <button v-else-if="!selected.active" type="button" class="ui-primary px-4" :disabled="tableStore.busy" @click="apply({ type: 'set_active', id: selected.id, active: true })">{{ t('reactivateTable') }}</button>
+            <button v-if="!selected.orderOpenedAt" type="button" class="ui-button px-4 font-bold text-mk-red" :disabled="tableStore.busy" @click="confirm('delete')">{{ t('deleteTable') }}</button>
           </template>
           <button type="button" class="ui-button px-4" @click="close">{{ t('dismiss') }}</button>
         </div>

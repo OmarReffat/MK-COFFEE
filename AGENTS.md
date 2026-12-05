@@ -40,3 +40,5 @@
 - Keep inventory manual. Do not introduce recipes, automatic ingredient consumption, or POS-driven stock deductions.
 - Keep table configuration and service changes in Rust transactions. Cashiers may view tables and change service status. Table configuration and deletion require the owner or manager grant, and deletion must preserve order history.
 - Seed default café tables only when creating a new database. Keep existing configurations and restored records intact. Derive occupancy from active POS orders once the order lifecycle is implemented.
+- Use Rust and integer minor units for authoritative sale calculations. Check order revisions, snapshot item prices and names, and complete payment, invoice creation, and table release atomically.
+- Keep checkout idempotent by order and keep completed invoices available for reprinting. Printing and export must never write another sale.

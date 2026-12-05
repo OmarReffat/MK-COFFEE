@@ -18,7 +18,7 @@ function Wait-ForElement {
 }
 
 $binary = Get-Item src-tauri/target/release/mk-coffee.exe
-$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility --proxy-server=http://127.0.0.1:9 --proxy-bypass-list=<-loopback> --disable-background-networking'
+$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility --proxy-server=http://127.0.0.1:9 --proxy-bypass-list=<-loopback> --disable-background-networking --remote-debugging-port=9227'
 $process = Start-Process -FilePath $binary.FullName -PassThru
 
 try {
@@ -65,6 +65,8 @@ try {
     $tablesLink.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     $firstTable = [System.Windows.Automation.PropertyCondition]::new($byName, 'إجراءات الطاولة — ترابيزة 1')
     Wait-ForElement $window ([System.Windows.Automation.AndCondition]::new($firstTable, $buttonType)) 'the first persisted table' | Out-Null
+    node scripts/windows-sale.mjs
+    if ($LASTEXITCODE -ne 0) { throw 'Packaged Windows sale failed' }
     Write-Output 'Windows WebView2 rendered and navigated with external proxy traffic blocked'
 } finally {
     $process.Refresh()

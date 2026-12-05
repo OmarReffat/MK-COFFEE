@@ -42,20 +42,65 @@ try {
       const state = parameters.get('auth') ?? 'authenticated'
       const cashier = parameters.get('role') === 'cashier'
       const user = { id: 'fixture', username: 'tester', displayName: cashier ? 'موظف التجربة' : 'مالك التجربة' }
-      const permissions = cashier ? ['pos.sell', 'tables.manage', 'products.read'] : [
+      const permissions = cashier ? ['pos.sell', 'tables.manage', 'products.read', 'invoices.read'] : [
         'pos.sell', 'tables.manage', 'products.read', 'inventory.read', 'purchases.read',
-        'expenses.read', 'reports.sales.read', 'settings.manage', 'backup.restore', 'tables.configure',
+        'expenses.read', 'reports.sales.read', 'settings.manage', 'backup.restore', 'tables.configure', 'invoices.read', 'pos.discount', 'pos.cancel', 'products.manage',
       ]
       let tables = Array.from({ length: 8 }, (_, index) => ({
         id: String(index + 1), name: 'ترابيزة ' + (index + 1), number: index + 1, active: true,
         outOfService: false, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z',
       }))
+      const products = [
+        { id: 'fixture-coffee', name: 'قهوة التجربة', translatedName: 'Synthetic coffee', priceMinor: 5000 },
+        { id: 'fixture-tea', name: 'شاي التجربة', translatedName: 'Synthetic tea', priceMinor: 3500 },
+      ].map(entry => ({ ...entry, categoryId: 'synthetic', active: true, image: null }))
+      const categories = [{ id: 'synthetic', name: 'مشروبات التجربة', active: true }]
+      const issuedAt = '2026-01-01T00:00:00Z'
+      let order = null
+      let invoice = null
       Object.defineProperty(globalThis, '__TAURI_INTERNALS__', {
         value: {
           invoke: async (command, { request }) => {
             if (command === 'auth_action') {
               if (request.type === 'login') throw 'invalid_credentials'
               return { state, permissions, user }
+            }
+            if (command === 'catalog_action') return { categories, products }
+            if (command === 'print_receipt') throw 'print_unavailable'
+            if (command === 'pos_action') {
+              if (request.type === 'view') return order
+              if (request.type === 'open_orders') return order ? [order] : []
+              if (request.type === 'invoice') return invoice
+              if (request.type === 'invoices') return invoice ? [invoice] : []
+              if (request.type === 'checkout') {
+                if (request.method === 'cash' && request.receivedMinor < order.totals.totalMinor) throw 'insufficient_cash'
+                invoice = { ...order.totals, lines: order.lines.map(line => ({ ...line })), number: 1, issuedAt,
+                  cashierName: user.displayName, tableNumber: order.tableNumber, tableName: order.tableName,
+                  method: request.method, receivedMinor: request.receivedMinor,
+                  changeMinor: request.method === 'cash' ? request.receivedMinor - order.totals.totalMinor : null,
+                }
+                order = null
+                return invoice
+              }
+              if (request.type === 'line') {
+                const table = tables.find(table => table.id === request.tableId)
+                order ??= { id: request.id, revision: 0, tableId: request.tableId, tableName: table?.name ?? null,
+                  tableNumber: table?.number ?? null, openedAt: issuedAt, note: '', lines: [], discountKind: 'none', discountValue: 0 }
+                const product = products.find(product => product.id === request.productId)
+                order.lines = order.lines.filter(line => line.productId !== request.productId)
+                if (request.quantity > 0) order.lines.push({ productId: product.id, name: product.name, translatedName: product.translatedName,
+                  quantity: request.quantity, unitPriceMinor: product.priceMinor, totalMinor: request.quantity * product.priceMinor })
+              }
+              if (request.type === 'note') order.note = request.note
+              if (request.type === 'discount') {
+                order.discountKind = request.kind
+                order.discountValue = request.value
+              }
+              const subtotalMinor = order.lines.reduce((sum, line) => sum + line.totalMinor, 0)
+              const discountMinor = order.discountValue
+              order.totals = { subtotalMinor, discountMinor, totalMinor: subtotalMinor - discountMinor }
+              order.revision++
+              return JSON.parse(JSON.stringify(order))
             }
             if (command === 'table_action') {
               const table = tables.find(row => row.id === request.id)
@@ -243,6 +288,60 @@ try {
     await main.getByRole('heading', { name: 'Home' }).waitFor()
     assert.equal(await page.locator('html').getAttribute('dir'), 'ltr')
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+    await page.getByRole('button', { name: 'Language: العربية' }).click()
+    await page.getByRole('button', { name: 'الوضع الفاتح' }).click()
+    await page.goto(origin + '/#/pos')
+    const coffee = main.getByRole('button', { name: /قهوة التجربة/ })
+    await coffee.click()
+    await main.getByRole('button', { name: 'زيادة الكمية قهوة التجربة' }).click()
+    await main.getByRole('button', { name: /شاي التجربة/ }).click()
+    await main.getByRole('button', { name: 'تطبيق الخصم' }).click()
+    const discountModal = page.getByRole('dialog', { name: 'تطبيق الخصم' })
+    await discountModal.getByRole('combobox').selectOption('fixed')
+    await discountModal.getByRole('textbox').fill('١٠')
+    await discountModal.getByRole('button', { name: 'حفظ' }).click()
+    await discountModal.waitFor({ state: 'hidden' })
+    await main.getByRole('button', { name: 'حفظ الطلب' }).click()
+    await main.getByText('تم حفظ الطلب.').waitFor()
+    await main.getByRole('link', { name: /فتح الطلب/ }).click()
+    await main.getByRole('button', { name: 'إتمام الدفع' }).waitFor()
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+    async function posScreenshot(scene) {
+      if (!screenshots || width === 320) return
+      await page.evaluate(() => document.fonts.ready.then(() => true))
+      await page.screenshot({ path: resolve(screenshots, scene + '-' + (width === 1440 ? 'desktop' : 'mobile') + '.png') })
+    }
+    await posScreenshot('pos-cream')
+    await page.getByRole('button', { name: 'الوضع الداكن' }).click()
+    await posScreenshot('pos-espresso')
+    await main.getByRole('button', { name: 'إتمام الدفع' }).click()
+    const checkout = page.getByRole('dialog', { name: 'إتمام الدفع' })
+    const cash = checkout.getByRole('textbox', { name: 'المبلغ المستلم' })
+    await cash.fill('100')
+    await checkout.getByRole('button', { name: 'تأكيد الدفع' }).click()
+    await checkout.getByRole('alert').waitFor()
+    assert.equal(await cash.inputValue(), '100')
+    await cash.fill('150')
+    await posScreenshot('checkout')
+    await checkout.getByRole('button', { name: 'تأكيد الدفع' }).click()
+    const receipt = page.locator('.receipt')
+    await receipt.waitFor()
+    await main.getByRole('combobox', { name: 'عرض الورق' }).selectOption('58')
+    assert.equal(await receipt.getAttribute('data-width'), '58')
+    await posScreenshot('receipt-arabic-58')
+    await page.getByRole('button', { name: 'اللغة: English' }).click()
+    await main.getByRole('combobox', { name: 'Paper width' }).selectOption('80')
+    await receipt.getByText('Synthetic coffee').waitFor()
+    await posScreenshot('receipt-english-80')
+    if (screenshots && width === 1440) {
+      const pdf = await page.pdf({ path: resolve(screenshots, 'synthetic-receipt-80mm.pdf'), preferCSSPageSize: true })
+      assert.ok(pdf.length > 1024)
+    }
+    await main.getByRole('button', { name: 'Print or save PDF' }).click()
+    await main.getByText(/Could not open printing/).waitFor()
+    assert.equal(await receipt.isVisible(), true)
+    await main.getByRole('link', { name: 'Invoices' }).click()
+    await main.getByRole('link', { name: /#1/ }).waitFor()
     await page.getByRole('button', { name: 'Language: العربية' }).click()
     await page.getByRole('button', { name: 'الوضع الفاتح' }).click()
     if (width === 1440) {

@@ -50,7 +50,7 @@ describe('application shell', () => {
   it('renders and labels every planned module when navigating', async () => {
     const { get, router } = await mountApp()
 
-    for (const section of sections.filter(section => section.path !== '/settings' && section.path !== '/tables')) {
+    for (const section of sections.filter(section => ['/inventory', '/purchases', '/expenses', '/reports'].includes(section.path))) {
       await router.push(section.path)
       expect(get('h1').textContent).toBe(t(section.title))
       expect(get('main').textContent).toContain('هذا القسم لم يُنفّذ بعد.')

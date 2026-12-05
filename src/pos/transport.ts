@@ -1,0 +1,81 @@
+import { invoke } from '@tauri-apps/api/core'
+import { locale } from '../localization'
+import type { MessageKey } from '../localization'
+
+export type Category = { id: string; name: string; active: boolean }
+export type Product = {
+  id: string; name: string; translatedName: string | null; categoryId: string
+  priceMinor: number; costMinor?: number; image: string | null; active: boolean
+  createdAt: string; updatedAt: string
+}
+export type Catalog = { categories: Category[]; products: Product[] }
+export type ImageEdit = { type: 'keep' | 'remove' } | { type: 'replace'; data: string }
+export type CatalogAction =
+  | { type: 'read' | 'manage' }
+  | { type: 'save_category'; id: string | null; name: string; active: boolean }
+  | { type: 'delete_category' | 'delete_product'; id: string }
+  | { type: 'save_product'; id: string | null; name: string; translatedName: string | null; categoryId: string; priceMinor: number; costMinor: number | null; active: boolean; image: ImageEdit }
+
+export type Totals = { subtotalMinor: number; discountMinor: number; totalMinor: number }
+export type Line = { productId: string | null; name: string; translatedName: string | null; quantity: number; unitPriceMinor: number; totalMinor: number }
+export type DiscountKind = 'none' | 'fixed' | 'percent'
+export type Method = 'cash' | 'card' | 'electronic'
+export type Order = {
+  id: string; tableId: string | null; tableName: string | null; tableNumber: number | null
+  openedAt: string; note: string; revision: number; discountKind: DiscountKind; discountValue: number
+  lines: Line[]; totals: Totals
+}
+export type InvoiceSummary = { number: number; issuedAt: string; cashierName: string; tableNumber: number | null; tableName: string | null; method: Method; totalMinor: number }
+export type Invoice = InvoiceSummary & Totals & { receivedMinor: number | null; changeMinor: number | null; lines: Line[] }
+type Revision = { id: string; revision: number }
+export type PosAction =
+  | { type: 'view'; tableId: string | null; orderId: string | null }
+  | { type: 'open_orders' }
+  | ({ type: 'line'; tableId: string | null; productId: string; quantity: number } & Revision)
+  | ({ type: 'note'; note: string } & Revision)
+  | ({ type: 'discount'; kind: DiscountKind; value: number } & Revision)
+  | ({ type: 'cancel'; reason: string } & Revision)
+  | ({ type: 'checkout'; method: Method; receivedMinor: number | null } & Revision)
+  | { type: 'invoice'; number: number }
+  | { type: 'invoices'; number: number | null; date: string | null; method: Method | null; before: number | null }
+
+export const catalogAction = (request: CatalogAction) => invoke<Catalog>('catalog_action', { request })
+export const posAction = <T>(request: PosAction) => invoke<T>('pos_action', { request })
+export const printReceipt = (number: number) => invoke<void>('print_receipt', { number })
+
+const messages = new Map<unknown, MessageKey>([
+  ['locked', 'locked'], ['forbidden', 'forbidden'], ['invalid_catalog', 'invalidCatalog'], ['catalog_in_use', 'catalogInUse'],
+  ['invalid_image', 'invalidImage'], ['product_unavailable', 'productUnavailable'], ['occupied_table', 'occupiedTable'],
+  ['inactive_table', 'tableInactive'], ['order_missing', 'orderMissing'], ['order_closed', 'orderClosed'],
+  ['stale_order', 'staleOrder'], ['empty_order', 'emptyOrder'], ['invalid_quantity', 'invalidQuantity'],
+  ['invalid_discount', 'invalidDiscount'], ['invalid_payment', 'invalidPayment'], ['insufficient_cash', 'insufficientCash'],
+  ['invalid_reason', 'invalidReason'], ['invalid_filter', 'invalidFilter'], ['total_limit', 'totalLimit'],
+  ['print_unavailable', 'printUnavailable'],
+])
+export function posError(error: unknown): MessageKey {
+  return messages.get(error) ?? 'databaseUnavailable'
+}
+
+export function money(minor: number, language = locale.value) {
+  return new Intl.NumberFormat(language === 'ar' ? 'ar-EG' : 'en-EG', {
+    style: 'currency', currency: 'EGP', currencyDisplay: 'code',
+  }).format(minor / 100)
+}
+
+export function timestamp(value: string, language = locale.value) {
+  return new Intl.DateTimeFormat(language === 'ar' ? 'ar-EG' : 'en-EG', {
+    dateStyle: 'short', timeStyle: 'short',
+  }).format(new Date(value))
+}
+
+export function parseMinor(input: string): number | null {
+  const normalized = input.trim().replace(/[٠-٩۰-۹]/g, digit => String(digit.charCodeAt(0) & 15)).replace(/[٫,]/g, '.')
+  if (!/^\d+(?:\.\d{1,2})?$/.test(normalized)) return null
+  const [whole = '', fraction = ''] = normalized.split('.')
+  const result = Number(whole + fraction.padEnd(2, '0'))
+  return Number.isSafeInteger(result) && result <= 9_000_000_000_000 ? result : null
+}
+
+export const minorInput = (value: number) => (value / 100).toFixed(2)
+export const productName = (product: { name: string; translatedName: string | null }, language = locale.value) =>
+  language === 'en' && product.translatedName ? product.translatedName : product.name

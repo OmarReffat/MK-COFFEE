@@ -91,3 +91,9 @@ Tables now has a responsive grid, status counts, status filters, and permission-
 Schema 6 extends the existing table records and preserves their IDs and order links. A newly created database starts with eight tables. Existing databases and restored backups keep their table records, including intentionally empty configurations. The restore path validates schema 5 backups against their original definition and migrates the staging copy before replacement. The existing plaintext database and backup format remain in use.
 
 The Tables smoke suite exercises Cream and Espresso layouts at 320, 390, and 1440 px, Arabic and English, role-specific controls, form validation, state transitions, and Back handling. Native CI exercises persisted defaults, Android Back, and table records in cross-platform backup fixtures. Hosted runtime outcomes are tracked on the phase pull request.
+
+## Phase 03.3 — POS, Drinks Catalog, Orders and Invoices
+
+The local catalog, POS, open orders, invoice history, and receipt views are wired to native transactions. Checkout snapshots completed sales and records a local cash, card or electronic payment. Open orders drive table occupancy. Schema 7 preserves previous records and stages older backups before replacement. Product images live in the database snapshot. See [architecture](ARCHITECTURE.md) for amount rules, invoice numbering, permissions and printing limitations.
+
+Thermal layouts are presented at 58 mm and 80 mm with high-contrast output. Native print destinations depend on WebView2 or Android PrintManager. CI covers the packaged order and checkout IPC workflows and database portability. Physical thermal output and driver-specific paper handling require device verification. Coffee beans and weight-based sales remain outside this phase.

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 import process from 'node:process'
+import { verifyNativeSale } from './native-sale.mjs'
 
 const app = 'com.mkcoffee.pos'
 const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8', timeout: 30_000 }).trim()
@@ -70,7 +71,7 @@ try {
   }
 
   async function evaluate(expression) {
-    const result = await send('Runtime.evaluate', { expression, returnByValue: true })
+    const result = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
     assert.equal(result.exceptionDetails, undefined)
     return result.result.value
   }
@@ -135,9 +136,23 @@ try {
   await until(() => evaluate("Boolean(document.querySelector('input[name=username]'))"), 'lock screen')
   await submit({ username: 'tester', password })
   await until(() => evaluate("document.querySelector('h1')?.textContent === 'الرئيسية'"), 'home after login')
+  const invoiceNumber = await verifyNativeSale(evaluate)
+  const printSpoolerAvailable = adb('shell', 'pm', 'list', 'packages', 'com.android.printspooler').includes('com.android.printspooler')
+  if (printSpoolerAvailable) {
+    await evaluate(`location.hash = '#/invoices?number=${invoiceNumber}'`)
+    await until(() => evaluate("Boolean(document.querySelector('.receipt'))"), 'the native sale receipt')
+    await evaluate("[...document.querySelectorAll('main button')].find(button => button.textContent.trim() === 'طباعة أو حفظ PDF').click()")
+    await until(() => /mResumedActivity.*com\.android\.printspooler|topResumedActivity.*com\.android\.printspooler/.test(adb('shell', 'dumpsys', 'activity', 'activities')), 'the Android system print dialog')
+    adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
+    await until(() => /mResumedActivity.*com\.mkcoffee\.pos|topResumedActivity.*com\.mkcoffee\.pos/.test(adb('shell', 'dumpsys', 'activity', 'activities')), 'the receipt after cancelling print')
+    assert.equal(await evaluate("Boolean(document.querySelector('.receipt'))"), true)
+    process.stdout.write('Android system print dialog launched and cancelled; receipt stayed available\n')
+  } else {
+    process.stdout.write('Android emulator image has no print spooler; system print UI was not exercised\n')
+  }
   const origin = await evaluate('location.origin')
   assert.ok(requests.length > 0, 'Expected WebView resource requests')
-  assert.ok(requests.every((url) => url.startsWith(origin + '/') || url.startsWith('data:') || /^(?:ipc:\/\/localhost|http:\/\/ipc\.localhost)\/(?:auth_action|table_action)(?:[?#]|$)/.test(url)))
+  assert.ok(requests.every((url) => url.startsWith(origin + '/') || url.startsWith('data:') || /^(?:ipc:\/\/localhost|http:\/\/ipc\.localhost)\/(?:auth_action|table_action|catalog_action|pos_action|print_receipt)(?:[?#]|$)/.test(url)))
   process.stdout.write('Android debug APK installed and started in airplane mode; hardware Back and local resources verified\n')
 } finally {
   socket?.close()

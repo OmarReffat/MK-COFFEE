@@ -1,6 +1,7 @@
 mod auth;
 mod backup;
 mod legacy;
+mod pos;
 mod tables;
 
 use std::sync::Arc;
@@ -8,7 +9,10 @@ use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(pos::receipt_plugin());
+    builder
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(backup::Selection::default())
@@ -32,7 +36,10 @@ pub fn run() {
             auth::admin_action,
             backup::backup_action,
             legacy::legacy_action,
-            tables::table_action
+            tables::table_action,
+            pos::catalog_action,
+            pos::pos_action,
+            pos::print_receipt
         ])
         .run(tauri::generate_context!())
         .expect("Failed to start MK COFFEE");
@@ -82,7 +89,10 @@ mod tests {
                 "allow-admin-action",
                 "allow-backup-action",
                 "allow-legacy-action",
-                "allow-table-action"
+                "allow-table-action",
+                "allow-catalog-action",
+                "allow-pos-action",
+                "allow-print-receipt"
             ])
         );
         assert_eq!(capability["local"], true);

@@ -1,12 +1,15 @@
+use base64::{engine::general_purpose::STANDARD, Engine};
 use mk_coffee_database::{
     auth::{Auth, Status},
+    catalog::{CatalogAction, ImageEdit},
+    pos::{Method, PosAction, PosResponse},
     tables::TableAction,
     Database,
 };
 use std::{
     env,
     fs::{File, OpenOptions},
-    io,
+    io::{self, Cursor},
     path::PathBuf,
     sync::Arc,
     time::Instant,
@@ -15,6 +18,71 @@ use uuid::Uuid;
 
 const INVOICE_ID: &str = "00000000-0000-4000-8000-000000000001";
 const ITEM_ID: &str = "00000000-0000-4000-8000-000000000002";
+
+fn picture() -> String {
+    let mut bytes = Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(5, 5)
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .unwrap();
+    format!(
+        "data:image/png;base64,{}",
+        STANDARD.encode(bytes.into_inner())
+    )
+}
+
+fn seed_sales(auth: &Auth, table_id: String, name: &str) {
+    let category = auth
+        .catalog_action(CatalogAction::SaveCategory {
+            id: None,
+            name: "Synthetic drinks".into(),
+            active: true,
+        })
+        .unwrap()
+        .categories
+        .remove(0);
+    let product = auth
+        .catalog_action(CatalogAction::SaveProduct {
+            id: None,
+            name: name.into(),
+            translated_name: None,
+            category_id: category.id,
+            price_minor: 5000,
+            cost_minor: Some(2500),
+            active: true,
+            image: ImageEdit::Replace { data: picture() },
+        })
+        .unwrap()
+        .products
+        .remove(0);
+    let paid_id = Uuid::new_v4().to_string();
+    let PosResponse::Order(Some(order)) = auth
+        .pos_action(PosAction::Line {
+            id: paid_id.clone(),
+            table_id: None,
+            revision: 0,
+            product_id: product.id.clone(),
+            quantity: 2,
+        })
+        .unwrap()
+    else {
+        panic!("takeaway order")
+    };
+    auth.pos_action(PosAction::Checkout {
+        id: paid_id,
+        revision: order.revision,
+        method: Method::Cash,
+        received_minor: Some(12000),
+    })
+    .unwrap();
+    auth.pos_action(PosAction::Line {
+        id: Uuid::new_v4().to_string(),
+        table_id: Some(table_id),
+        revision: 0,
+        product_id: product.id,
+        quantity: 3,
+    })
+    .unwrap();
+}
 
 fn main() {
     let args: Vec<_> = env::args_os().skip(1).collect();
@@ -65,6 +133,7 @@ fn main() {
                 out_of_service: true,
             })
             .unwrap();
+            seed_sales(&auth, tables[0].id.clone(), &data);
             let manifest = auth
                 .export_backup(|source| {
                     let mut destination = OpenOptions::new()
@@ -111,6 +180,40 @@ fn main() {
             assert_eq!(table.number, 9);
             assert_eq!(table.name, data);
             assert!(table.active && table.out_of_service);
+            assert_eq!(tables[0].order_total_minor, Some(15000));
+            assert_eq!(
+                auth.catalog_action(CatalogAction::Read).unwrap().products[0].image,
+                Some(picture())
+            );
+            let PosResponse::Invoice(invoice) =
+                auth.pos_action(PosAction::Invoice { number: 1 }).unwrap()
+            else {
+                panic!("restored invoice")
+            };
+            assert_eq!(invoice.lines[0].name, data);
+            assert_eq!(invoice.summary.total_minor, 10000);
+            assert_eq!(invoice.change_minor, Some(2000));
+            let PosResponse::Order(Some(open)) = auth
+                .pos_action(PosAction::View {
+                    table_id: Some(tables[0].id.clone()),
+                    order_id: None,
+                })
+                .unwrap()
+            else {
+                panic!("restored open table order")
+            };
+            let PosResponse::Invoice(second) = auth
+                .pos_action(PosAction::Checkout {
+                    id: open.id,
+                    revision: open.revision,
+                    method: Method::Card,
+                    received_minor: None,
+                })
+                .unwrap()
+            else {
+                panic!("next invoice")
+            };
+            assert_eq!(second.summary.number, 2);
             db.transaction(|tx| {
                 let expected = (data, 250000_i64, 2550_i64, 425_i64, "2026-12-05".to_owned(), "EGP".to_owned());
                 let actual = tx.query_row(

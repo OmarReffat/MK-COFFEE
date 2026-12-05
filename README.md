@@ -28,3 +28,9 @@ The original business reference is tracked under the literal filename `MK%20COFF
 New installations start with eight tables. From **Tables**, cashiers can update service status, while owners and managers can configure the table list and deactivate unavailable tables. Tables with order history can be deactivated. They remain linked to their historical orders. The occupied count will use active POS orders when that workflow is implemented.
 
 Tables are stored in local SQLite and included in portable backups. Database and backup encryption remain outstanding. See the [architecture](docs/ARCHITECTURE.md) and [implementation status](docs/IMPLEMENTATION_STATUS.md).
+
+## POS and invoices
+
+Create categories and unit-based products in **Products**. Select a table or takeaway to start an order. Changes persist from the first accepted item, and **Open orders** reopens unpaid orders. Checkout records payment locally and opens an immutable receipt. **Invoices** supports lookup, filtering, and reprinting. Select the thermal width and choose a printer or PDF destination from the system print dialog.
+
+See the [architecture](docs/ARCHITECTURE.md) for permissions, numbering, rounding, backup compatibility, and system printing requirements.

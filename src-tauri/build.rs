@@ -3,6 +3,8 @@ fn main() {
         let manifest = "gen/android/app/src/main/AndroidManifest.xml";
         let rules = "gen/android/app/src/main/res/xml/mk_data_extraction_rules.xml";
         let activity = "gen/android/app/src/main/java/com/mkcoffee/pos/MainActivity.kt";
+        let receipt = "gen/android/app/src/main/java/com/mkcoffee/pos/ReceiptPlugin.kt";
+        println!("cargo:rerun-if-changed={receipt}");
         println!("cargo:rerun-if-changed={activity}");
         println!("cargo:rerun-if-changed={manifest}");
         println!("cargo:rerun-if-changed={rules}");
@@ -15,6 +17,8 @@ fn main() {
         });
         assert!(
             configured
+                && std::fs::read_to_string(receipt)
+                    .is_ok_and(|source| source == include_str!("android/ReceiptPlugin.kt"))
                 && std::fs::read_to_string(activity)
                     .is_ok_and(|activity| activity == include_str!("android/MainActivity.kt"))
                 && std::fs::read_to_string(rules)
@@ -29,6 +33,9 @@ fn main() {
             "backup_action",
             "legacy_action",
             "table_action",
+            "catalog_action",
+            "pos_action",
+            "print_receipt",
         ]),
     ))
     .expect("Failed to configure the Tauri app");

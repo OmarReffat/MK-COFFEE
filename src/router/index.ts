@@ -5,6 +5,10 @@ import type { MessageKey } from '../localization'
 import AdministrationView from '../views/AdministrationView.vue'
 import HomeView from '../views/HomeView.vue'
 import SectionView from '../views/SectionView.vue'
+import PosView from '../views/PosView.vue'
+import CatalogView from '../views/CatalogView.vue'
+import OrdersView from '../views/OrdersView.vue'
+import InvoicesView from '../views/InvoicesView.vue'
 import TablesView from '../views/TablesView.vue'
 
 declare module 'vue-router' {
@@ -15,6 +19,11 @@ declare module 'vue-router' {
   }
 }
 
+const workspaces = new Map([
+  ['/settings', AdministrationView], ['/tables', TablesView], ['/pos', PosView], ['/products', CatalogView],
+  ['/orders', OrdersView], ['/invoices', InvoicesView],
+])
+
 export function createAppRouter(history: RouterHistory = createWebHashHistory()) {
   return createRouter({
     history,
@@ -22,8 +31,8 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
       { path: home.path, component: HomeView, meta: { title: home.title } },
       ...sections.map((section) => ({
         path: section.path,
-        component: section.path === '/settings' ? AdministrationView : section.path === '/tables' ? TablesView : SectionView,
-        props: section.path === '/settings' || section.path === '/tables' ? false : { title: section.title, icon: section.icon },
+        component: workspaces.get(section.path) ?? SectionView,
+        props: workspaces.has(section.path) ? false : { title: section.title, icon: section.icon },
         meta: { title: section.title, permission: section.permission, width: 'width' in section ? section.width : 'standard' as const },
       })),
       { path: '/:pathMatch(.*)*', redirect: '/' },
