@@ -18,7 +18,7 @@ function Wait-ForElement {
 }
 
 $binary = Get-Item src-tauri/target/release/mk-coffee.exe
-$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility --proxy-server=http://127.0.0.1:9 --proxy-bypass-list=<-loopback> --disable-background-networking --remote-debugging-port=9227'
+$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility --proxy-server=http://127.0.0.1:9 --proxy-bypass-list=<-loopback> --disable-background-networking'
 $process = Start-Process -FilePath $binary.FullName -PassThru
 
 try {
@@ -65,8 +65,53 @@ try {
     $tablesLink.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     $firstTable = [System.Windows.Automation.PropertyCondition]::new($byName, 'إجراءات الطاولة — ترابيزة 1')
     Wait-ForElement $window ([System.Windows.Automation.AndCondition]::new($firstTable, $buttonType)) 'the first persisted table' | Out-Null
-    node scripts/windows-sale.mjs
-    if ($LASTEXITCODE -ne 0) { throw 'Packaged Windows sale failed' }
+    function NamedControl($type, [string]$name) {
+        $nameCondition = [System.Windows.Automation.PropertyCondition]::new($byName, $name)
+        $typeCondition = [System.Windows.Automation.PropertyCondition]::new($byType, $type)
+        Wait-ForElement $window ([System.Windows.Automation.AndCondition]::new($nameCondition, $typeCondition)) $name
+    }
+
+    function ClickElement($element) {
+        $element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    }
+
+    function TextField([string]$name, [string]$value) {
+        $field = NamedControl ([System.Windows.Automation.ControlType]::Edit) $name
+        $field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($value)
+    }
+
+    ClickElement (NamedControl ([System.Windows.Automation.ControlType]::Hyperlink) 'المنتجات')
+    ClickElement (NamedControl ([System.Windows.Automation.ControlType]::Button) 'إضافة تصنيف')
+    TextField 'التصنيف' 'Synthetic drinks'
+    ClickElement (NamedControl ([System.Windows.Automation.ControlType]::Button) 'حفظ')
+    NamedControl ([System.Windows.Automation.ControlType]::Button) 'Synthetic drinks' | Out-Null
+
+    ClickElement (NamedControl ([System.Windows.Automation.ControlType]::Button) 'إضافة منتج')
+    TextField 'اسم المنتج' 'Synthetic coffee'
+    TextField 'سعر البيع' '50'
+    ClickElement (NamedControl ([System.Windows.Automation.ControlType]::Button) 'حفظ')
+    NamedControl ([System.Windows.Automation.ControlType]::Button) 'تعديل' | Out-Null
+
+    ClickElement (NamedControl ([System.Windows.Automation.ControlType]::Hyperlink) 'نقطة البيع')
+    $deadline = (Get-Date).AddSeconds(30)
+    $tile = $null
+    do {
+        $buttons = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $buttonType)
+        foreach ($button in $buttons) {
+            if ($button.Current.Name -like 'Synthetic coffee*') {
+                $tile = $button
+                break
+            }
+        }
+        if ($null -eq $tile) { Start-Sleep -Milliseconds 250 }
+    } until ($null -ne $tile -or (Get-Date) -ge $deadline)
+    if ($null -eq $tile) { throw 'The packaged POS did not load the synthetic product' }
+    ClickElement $tile
+    ClickElement (NamedControl ([System.Windows.Automation.ControlType]::Button) 'إتمام الدفع')
+    TextField 'المبلغ المستلم' '100'
+    ClickElement (NamedControl ([System.Windows.Automation.ControlType]::Button) 'تأكيد الدفع')
+    NamedControl ([System.Windows.Automation.ControlType]::Button) 'طباعة أو حفظ PDF' | Out-Null
+    Write-Output 'Windows packaged POS created a product, completed payment, and opened a receipt'
     Write-Output 'Windows WebView2 rendered and navigated with external proxy traffic blocked'
 } finally {
     $process.Refresh()
