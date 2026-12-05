@@ -142,6 +142,7 @@ jobs:
           compiler="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android26-clang"
           export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$compiler"
           export CC_x86_64_linux_android="$compiler"
+          export AR_x86_64_linux_android="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
           cargo build --release --locked --manifest-path src-tauri/Cargo.toml -p mk-coffee-database --target x86_64-linux-android --example portability_fixture
       - if: matrix.profile == 'debug'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
