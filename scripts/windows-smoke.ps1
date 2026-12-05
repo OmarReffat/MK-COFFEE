@@ -35,13 +35,13 @@ try {
     $window = [System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
     $byName = [System.Windows.Automation.AutomationElement]::NameProperty
     $byType = [System.Windows.Automation.AutomationElement]::ControlTypeProperty
-    $home = [System.Windows.Automation.PropertyCondition]::new($byName, 'الرئيسية')
+    $homeCondition = [System.Windows.Automation.PropertyCondition]::new($byName, 'الرئيسية')
     $inventoryName = [System.Windows.Automation.PropertyCondition]::new($byName, 'المخزون')
     $link = [System.Windows.Automation.PropertyCondition]::new($byType, [System.Windows.Automation.ControlType]::Hyperlink)
     $inventory = [System.Windows.Automation.AndCondition]::new($inventoryName, $link)
     $pending = [System.Windows.Automation.PropertyCondition]::new($byName, 'هذا القسم لم يُنفّذ بعد.')
 
-    Wait-ForElement $window $home 'the Arabic home screen' | Out-Null
+    Wait-ForElement $window $homeCondition 'the Arabic home screen' | Out-Null
     $inventoryLink = Wait-ForElement $window $inventory 'the inventory link'
     $inventoryLink.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-ForElement $window $pending 'the inventory route content' | Out-Null
