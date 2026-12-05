@@ -72,7 +72,7 @@ impl Database {
             Ok((Some(temp), created_at))
         })?;
         let snapshot = snapshot.ok_or(BackupError::SizeLimit)?;
-        validate_snapshot(snapshot.path())?;
+        validate_snapshot(snapshot.path(), MIGRATIONS.len() as u32)?;
         let mut contents = snapshot
             .reopen()
             .map_err(|_| BackupError::StorageUnavailable)?;
@@ -123,7 +123,8 @@ impl Database {
         let directory = self.path.parent().ok_or(BackupError::StorageUnavailable)?;
         let PreparedBackup { manifest, snapshot } = backup;
         {
-            let staged = connect(snapshot.path())?;
+            let mut staged = connect(snapshot.path())?;
+            migrate(&mut staged, MIGRATIONS)?;
             staged
                 .execute(
                     "INSERT INTO audit_events (id, action) VALUES (?1, 'backup.restored')",
@@ -201,7 +202,7 @@ fn inspect(source: &mut impl Read, directory: &Path) -> Result<(Manifest, NamedT
     let manifest: Manifest =
         serde_json::from_slice(&encoded).map_err(|_| BackupError::InvalidContainer)?;
     if manifest.format_version != FORMAT_VERSION
-        || manifest.schema_version != MIGRATIONS.len() as u32
+        || !(5..=MIGRATIONS.len() as u32).contains(&manifest.schema_version)
     {
         return Err(BackupError::IncompatibleVersion);
     }
@@ -238,11 +239,11 @@ fn inspect(source: &mut impl Read, directory: &Path) -> Result<(Manifest, NamedT
     if checksum(snapshot.as_file_mut())? != manifest.sha256 {
         return Err(BackupError::ChecksumMismatch);
     }
-    validate_snapshot(snapshot.path())?;
+    validate_snapshot(snapshot.path(), manifest.schema_version)?;
     Ok((manifest, snapshot))
 }
 
-fn validate_snapshot(path: &Path) -> Result<()> {
+fn validate_snapshot(path: &Path, version: u32) -> Result<()> {
     let actual = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|_| BackupError::InvalidSnapshot)?;
     let invalid = |_| BackupError::InvalidSnapshot;
@@ -256,7 +257,7 @@ fn validate_snapshot(path: &Path) -> Result<()> {
         || actual
             .pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0))
             .map_err(invalid)?
-            != MIGRATIONS.len() as u32
+            != version
         || actual
             .query_row("PRAGMA integrity_check(1)", [], |row| {
                 row.get::<_, String>(0)
@@ -273,7 +274,7 @@ fn validate_snapshot(path: &Path) -> Result<()> {
     }
     let temp = stage(path.parent().ok_or(BackupError::StorageUnavailable)?)?;
     let mut expected = connect(temp.path())?;
-    migrate(&mut expected, MIGRATIONS)?;
+    migrate(&mut expected, &MIGRATIONS[..version as usize])?;
     type SchemaEntry = (String, String, String, Option<String>);
     fn schema(conn: &Connection) -> rusqlite::Result<Vec<SchemaEntry>> {
         let mut statement = conn
@@ -516,4 +517,67 @@ fn accepts_windows_line_endings_without_accepting_schema_changes() {
         source.write_backup(&mut Vec::new()),
         Err(BackupError::InvalidSnapshot)
     );
+}
+
+#[cfg(test)]
+#[test]
+fn restores_previous_schema_after_validating_its_original_structure() {
+    use std::sync::Arc;
+    let directory = tempfile::tempdir().unwrap();
+    let source = Arc::new(Database::new(directory.path().to_owned()));
+    let password = uuid::Uuid::new_v4().to_string();
+    crate::auth::Auth::new(source.clone())
+        .setup("Synthetic owner", "owner", &password, &password)
+        .unwrap();
+    let hash: String = source
+        .transaction(
+            |tx| Ok(tx.query_row("SELECT password_hash FROM users", [], |row| row.get(0))?),
+        )
+        .unwrap();
+
+    let old = stage(directory.path()).unwrap();
+    let id = uuid::Uuid::new_v4().to_string();
+    {
+        let mut connection = connect(old.path()).unwrap();
+        connection
+            .pragma_update(None, "application_id", APPLICATION_ID)
+            .unwrap();
+        migrate(&mut connection, &MIGRATIONS[..5]).unwrap();
+        connection.execute(
+            "INSERT INTO users (id, username, display_name, password_hash) VALUES (?1, 'owner', 'Synthetic owner', ?2)",
+            rusqlite::params![id, hash],
+        ).unwrap();
+        connection.execute("INSERT INTO user_roles (user_id, role_id) SELECT ?1, id FROM roles WHERE code = 'owner'", [&id]).unwrap();
+        connection
+            .execute(
+                "INSERT INTO cafe_tables VALUES (?1, 'Earlier table')",
+                [&id],
+            )
+            .unwrap();
+    }
+
+    let bytes = std::fs::read(old.path()).unwrap();
+    let manifest = Manifest {
+        format_version: FORMAT_VERSION,
+        application_version: "fixture".into(),
+        schema_version: 5,
+        created_at: "2026-01-01T00:00:00Z".into(),
+        database_bytes: bytes.len() as u64,
+        sha256: checksum(&mut old.reopen().unwrap()).unwrap(),
+    };
+    let encoded = serde_json::to_vec(&manifest).unwrap();
+    let mut archive = MAGIC.to_vec();
+    archive.extend((encoded.len() as u32).to_le_bytes());
+    archive.extend(encoded);
+    archive.extend(bytes);
+
+    let target_dir = tempfile::tempdir().unwrap();
+    let target = Arc::new(Database::new(target_dir.path().to_owned()));
+    let prepared = target.prepare_backup(&mut archive.as_slice()).unwrap();
+    assert_eq!(target.restore_prepared(prepared).unwrap().schema_version, 5);
+    let auth = crate::auth::Auth::new(target);
+    auth.login("owner", &password).unwrap();
+    let tables = auth.table_action(crate::tables::TableAction::Read).unwrap();
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].name, "Earlier table");
 }

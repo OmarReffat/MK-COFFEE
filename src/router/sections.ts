@@ -7,7 +7,7 @@ export const home = { path: '/', title: 'home', icon: Coffee } as const
 
 export const sections = [
   { path: '/pos', title: 'pos', permission: 'pos.sell', width: 'full', icon: ShoppingCart },
-  { path: '/tables', title: 'tables', permission: 'tables.manage', icon: Armchair },
+  { path: '/tables', title: 'tables', permission: 'tables.manage', width: 'full', icon: Armchair },
   { path: '/inventory', title: 'inventory', permission: 'inventory.read', width: 'full', icon: Boxes },
   { path: '/products', title: 'products', permission: 'products.read', icon: Package },
   { path: '/purchases', title: 'purchases', permission: 'purchases.read', icon: ClipboardList },

@@ -19,3 +19,11 @@ For Phase 02, register named Rust commands for the local main WebView and explic
 Rust owns app-private persistence using bundled SQLite. The connection module controls database opening, migration, and write transactions. Future repositories use that boundary independently of the storage format and platform. Tauri schedules initialization on a blocking worker. The capability grants typed application commands to the local main WebView. The native document picker returns only the explicitly selected handle.
 
 Phase 02 deliberately uses plaintext SQLite. Filesystem access can bypass application authorization. Password hashing remains required for the authentication milestone. Existing encrypted, unidentified, and corrupt files are never silently reset. See the [database design](DATABASE.md) and [future encryption migration](FUTURE_ENCRYPTION.md).
+
+## Table configuration
+
+Schema 6 adds stable unique table numbers, active and out-of-service flags, timestamps and an order reference index to the existing `cafe_tables` table. Migration assigns existing records deterministic numbers in label order and preserves their IDs, labels, and order links. New app-private databases receive eight default records before the staged file is published. Upgrades and restore preserve the source configuration. The native `table_action` command uses the current authorized session and returns the ordered table snapshot after each successful transaction.
+
+The existing `tables.manage` grant covers visibility and operational service changes. Owners and managers also receive `tables.configure`. Rust blocks deletion where an order references the table. Deactivation preserves records and their previous service flag. Future POS should derive occupancy from active orders and enforce service availability when opening an order. Staged legacy records stay outside live table and order data.
+
+The snapshot container remains version 1. Schema 5 archives are accepted after validation against the original schema and migrated on the staged copy. Schema 6 archives contain table records and are intended for schema 6-capable apps. Encryption at rest for both live data and backups remains an outstanding production security requirement.

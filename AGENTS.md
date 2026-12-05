@@ -38,3 +38,5 @@
 - Pin Rust and workflow actions to reviewed versions. Verify debug APK signatures in CI, keep debug signing keys disposable, and record native runtime and packaging results separately.
 - Follow the [MK COFFEE design system](docs/design/DESIGN_SYSTEM.md) for UI work. Inspect the approved reference images before implementing new screens, and keep their illustrative business values out of runtime.
 - Keep inventory manual. Do not introduce recipes, automatic ingredient consumption, or POS-driven stock deductions.
+- Keep table configuration and service changes in Rust transactions. Cashiers may view tables and change service status. Table configuration and deletion require the owner or manager grant, and deletion must preserve order history.
+- Seed default café tables only when creating a new database. Keep existing configurations and restored records intact. Derive occupancy from active POS orders once the order lifecycle is implemented.

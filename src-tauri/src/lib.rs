@@ -1,6 +1,7 @@
 mod auth;
 mod backup;
 mod legacy;
+mod tables;
 
 use std::sync::Arc;
 use tauri::Manager;
@@ -30,7 +31,8 @@ pub fn run() {
             auth::auth_action,
             auth::admin_action,
             backup::backup_action,
-            legacy::legacy_action
+            legacy::legacy_action,
+            tables::table_action
         ])
         .run(tauri::generate_context!())
         .expect("Failed to start MK COFFEE");
@@ -79,7 +81,8 @@ mod tests {
                 "allow-auth-action",
                 "allow-admin-action",
                 "allow-backup-action",
-                "allow-legacy-action"
+                "allow-legacy-action",
+                "allow-table-action"
             ])
         );
         assert_eq!(capability["local"], true);

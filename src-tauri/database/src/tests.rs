@@ -72,14 +72,8 @@ fn rejects_future_version_and_migrations_are_transactional() {
     let db = Database::new(dir.path().to_owned());
     db.initialize().unwrap();
     let mut connection = connect(&db.path).unwrap();
-    let migrations = [
-        MIGRATIONS[0],
-        MIGRATIONS[1],
-        MIGRATIONS[2],
-        MIGRATIONS[3],
-        MIGRATIONS[4],
-        "CREATE TABLE partial (x INTEGER); INVALID SQL;",
-    ];
+    let mut migrations = MIGRATIONS.to_vec();
+    migrations.push("CREATE TABLE partial (x INTEGER); INVALID SQL;");
     assert_eq!(
         migrate(&mut connection, &migrations),
         Err(DatabaseError::MigrationFailed)
@@ -149,7 +143,7 @@ fn upgrades_existing_database_and_preserves_precision() {
         .unwrap();
     }
     db.transaction(|tx| {
-        assert_eq!(tx.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))?, 5);
+        assert_eq!(tx.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))?, MIGRATIONS.len() as i64);
         assert_eq!(tx.query_row("SELECT applied_at FROM schema_migrations WHERE version = 1", [], |row| row.get::<_, String>(0))?, "2000-01-01T00:00:00Z");
         tx.execute_batch(
             "INSERT INTO invoices (id, business_date, issued_at, currency, total_minor)

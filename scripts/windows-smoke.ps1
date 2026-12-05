@@ -60,6 +60,11 @@ try {
     $inventoryLink = Wait-ForElement $window $inventory 'the inventory link'
     $inventoryLink.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-ForElement $window $pending 'the inventory route content' | Out-Null
+    $tablesName = [System.Windows.Automation.PropertyCondition]::new($byName, 'الطاولات')
+    $tablesLink = Wait-ForElement $window ([System.Windows.Automation.AndCondition]::new($tablesName, $link)) 'the Tables link'
+    $tablesLink.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $firstTable = [System.Windows.Automation.PropertyCondition]::new($byName, 'إجراءات الطاولة — ترابيزة 1')
+    Wait-ForElement $window ([System.Windows.Automation.AndCondition]::new($firstTable, $buttonType)) 'the first persisted table' | Out-Null
     Write-Output 'Windows WebView2 rendered and navigated with external proxy traffic blocked'
 } finally {
     $process.Refresh()

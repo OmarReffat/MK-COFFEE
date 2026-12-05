@@ -83,3 +83,11 @@ Local verification passed ESLint, TypeScript, five frontend tests, the Vite buil
 The presentation layer uses the approved references and the [design system](design/DESIGN_SYSTEM.md). The application has persistent cream and espresso themes, persistent Arabic or English direction, a collapsible desktop rail, a permission-aware mobile dock and More menu, and a compact profile menu. The dashboard renders permitted routes and development states. Login, owner setup, administration, backup and restore, and placeholders share theme surfaces and controls. The database, native permissions, legacy file, and Android inset implementation are untouched.
 
 The offline production browser suite covers desktop and mobile at 1440, 390 and 320 pixels, both themes, locale persistence, keyboard navigation, synthetic Owner and Cashier permissions, authentication feedback, backup entry access, and simulated safe areas. The workflow uploads browser screenshots separately from native packages and runtime checks.
+
+## Phase 03.2 — Tables Management
+
+Tables now has a responsive grid, status counts, status filters, and permission-aware controls in Arabic and English. Owners and managers can add, edit, deactivate, reactivate, and safely delete tables. Cashiers can view tables and change service status. The inventory clerk has no default access. Rust checks permissions and validates input inside the native transaction. Out-of-service totals include inactive tables. Occupancy stays at zero until POS provides an active-order lifecycle.
+
+Schema 6 extends the existing table records and preserves their IDs and order links. A newly created database starts with eight tables. Existing databases and restored backups keep their table records, including intentionally empty configurations. The restore path validates schema 5 backups against their original definition and migrates the staging copy before replacement. The existing plaintext database and backup format remain in use.
+
+The Tables smoke suite exercises Cream and Espresso layouts at 320, 390, and 1440 px, Arabic and English, role-specific controls, form validation, state transitions, and Back handling. Native CI exercises persisted defaults, Android Back, and table records in cross-platform backup fixtures. Hosted runtime outcomes are tracked on the phase pull request.
