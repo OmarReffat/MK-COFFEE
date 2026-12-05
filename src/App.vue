@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { inject, onMounted, onUnmounted, ref } from 'vue'
+import { inject, onMounted, onUnmounted, provide, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import AppShell from './components/AppShell.vue'
+import { canAccess } from './auth/permissions'
 import AuthForm from './auth/AuthForm.vue'
 import { authTransport, nativeAuth } from './auth/transport'
 import type { Request, Status } from './auth/transport'
@@ -24,6 +25,11 @@ const messages = new Map<unknown, MessageKey>([
 ])
 let sequence = 0
 let lastActivity = 0
+function allowed(permission?: string) {
+  return !permission || (status.value?.state === 'authenticated' && status.value.permissions.includes(permission))
+}
+provide(canAccess, allowed)
+const removeGuard = router.beforeEach((target) => status.value?.state === 'authenticated' && !allowed(target.meta.permission) ? '/' : true)
 let timer: ReturnType<typeof setInterval> | undefined
 
 async function request(action: Request) {
@@ -38,6 +44,9 @@ async function request(action: Request) {
     const next = await dispatch(action)
     if (order !== sequence) return
     status.value = next
+    if (next.state === 'authenticated' && !allowed(router.currentRoute.value.meta.permission)) {
+      await router.replace('/')
+    }
     if (next.state !== 'authenticated') {
       changing.value = false
       errors.dismiss()
@@ -81,6 +90,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  removeGuard()
   clearInterval(timer)
   window.removeEventListener('pointerdown', activity)
   window.removeEventListener('keydown', activity)

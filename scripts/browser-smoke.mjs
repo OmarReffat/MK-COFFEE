@@ -39,7 +39,7 @@ try {
         value: {
           invoke: async (command) => {
             if (command !== 'auth_action') throw new Error('Unexpected test command')
-            return { state: 'authenticated', user: { id: 'fixture', username: 'tester', displayName: 'Test' } }
+            return { state: 'authenticated', permissions: ['inventory.read', 'pos.sell'], user: { id: 'fixture', username: 'tester', displayName: 'Test' } }
           },
         },
       })

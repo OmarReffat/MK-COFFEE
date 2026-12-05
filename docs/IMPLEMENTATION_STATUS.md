@@ -49,3 +49,9 @@ Version 2 adds normalized tables for local access control, configuration, audit,
 ## Phase 02.3 — Authentication checkpoint
 
 Owner setup, Argon2id storage, login, logout, manual lock, password change, and native session expiry are implemented. The app shell is gated by native session status. Version 3 adds account security revisions. Authentication tests use synthetic runtime-generated credentials. Platform startup and IPC smoke tests run in CI. Inactivity configuration and user administration are tracked with authorization. Backup restore on first run and device-specific password timing remain pending.
+
+## Phase 02.4 — User administration and permissions
+
+Version 4 seeds owner, manager, cashier, and inventory clerk grants. Rust verifies session revisions and role grants inside protected administration transactions. Settings supports user creation and edits, role assignment, activation, disabling, employee password resets, and inactivity configuration. The schema and native service protect the last active owner. Sidebar and direct route access reflect authenticated permissions. Nine database tests and the frontend build and smoke checks passed locally.
+
+Editable permission definitions, device-specific password benchmarks, and password-safe backup restore on first run remain pending. No real business data was used in tests.

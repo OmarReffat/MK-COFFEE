@@ -20,7 +20,10 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![auth::auth_action])
+        .invoke_handler(tauri::generate_handler![
+            auth::auth_action,
+            auth::admin_action
+        ])
         .run(tauri::generate_context!())
         .expect("Failed to start MK COFFEE");
 }
@@ -64,7 +67,7 @@ mod tests {
         assert_eq!(capability["windows"], serde_json::json!(["main"]));
         assert_eq!(
             capability["permissions"],
-            serde_json::json!(["allow-auth-action"])
+            serde_json::json!(["allow-auth-action", "allow-admin-action"])
         );
         assert_eq!(capability["local"], true);
         assert!(capability["remote"].is_null());

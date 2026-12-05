@@ -1,6 +1,11 @@
 <script setup lang="ts">
+import { computed, inject } from 'vue'
+import { canAccess } from '../auth/permissions'
 import { t } from '../localization'
 import { sections } from '../router/sections'
+
+const allowed = inject(canAccess, () => false)
+const visibleSections = computed(() => sections.filter(section => allowed(section.permission)))
 </script>
 
 <template>
@@ -9,7 +14,7 @@ import { sections } from '../router/sections'
     <p class="mt-2 text-white/90">{{ t('chooseSection') }}</p>
   </section>
   <ul class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-    <li v-for="section in sections" :key="section.path">
+    <li v-for="section in visibleSections" :key="section.path">
       <RouterLink
         :to="section.path"
         class="flex min-h-20 items-center gap-4 rounded-xl border border-mk-line bg-white px-4 py-3 font-bold hover:border-mk-brown"

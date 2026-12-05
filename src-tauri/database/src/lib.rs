@@ -15,6 +15,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("001_initial.sql"),
     include_str!("002_domains.sql"),
     include_str!("003_sessions.sql"),
+    include_str!("004_permissions.sql"),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -5,7 +5,7 @@ export type User = { id: string; username: string; displayName: string }
 
 export type Status =
   | { state: 'setup' | 'locked' }
-  | { state: 'authenticated'; user: User }
+  | { state: 'authenticated'; user: User; permissions: string[] }
 
 export type Request =
   | { type: 'status' | 'activity' | 'lock' | 'logout' }
@@ -17,3 +17,18 @@ type Transport = (request: Request) => Promise<Status>
 
 export const authTransport: InjectionKey<Transport> = Symbol('auth')
 export const nativeAuth: Transport = (request) => invoke('auth_action', { request })
+
+export type ManagedUser = User & { active: boolean; roles: string[] }
+export type Administration = { users: ManagedUser[]; roles: string[]; inactivitySeconds: number }
+export type UserEdit = {
+  id: string | null
+  username: string
+  displayName: string
+  active: boolean
+  roles: string[]
+  password: string | null
+}
+
+export const readAdministration = () => invoke<Administration>('admin_action', { request: { type: 'read' } })
+export const saveUser = (edit: UserEdit) => invoke<void>('admin_action', { request: { type: 'save_user', ...edit } })
+export const setInactivity = (seconds: number) => invoke<void>('admin_action', { request: { type: 'configure_inactivity', seconds } })

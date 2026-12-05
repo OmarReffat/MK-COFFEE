@@ -22,6 +22,10 @@ pub enum AuthError {
     InvalidCredentials,
     TryLater,
     Locked,
+    Forbidden,
+    DuplicateUsername,
+    LastOwner,
+    UnknownAccount,
 }
 
 impl From<DatabaseError> for AuthError {
@@ -43,7 +47,10 @@ pub struct User {
 pub enum Status {
     Setup,
     Locked,
-    Authenticated { user: User },
+    Authenticated {
+        user: User,
+        permissions: Vec<String>,
+    },
 }
 
 struct Session {
@@ -66,7 +73,6 @@ pub struct Auth {
 
 type Result<T> = std::result::Result<T, AuthError>;
 
-const OWNER_ROLE: &str = "d27233ef-c7a8-463f-abb0-2ee00d9c81c7";
 const MEMORY_KIB: u32 = 19_456;
 const ITERATIONS: u32 = 2;
 const LANES: u32 = 1;
@@ -113,10 +119,9 @@ impl Auth {
                 "INSERT INTO users (id, username, display_name, password_hash) VALUES (?1, ?2, ?3, ?4)",
                 params![user.id, user.username, user.display_name, hash],
             )?;
-            tx.execute("INSERT INTO roles (id, code) VALUES (?1, 'owner')", [OWNER_ROLE])?;
             tx.execute(
-                "INSERT INTO user_roles (user_id, role_id) VALUES (?1, ?2)",
-                params![user.id, OWNER_ROLE],
+                "INSERT INTO user_roles (user_id, role_id) SELECT ?1, id FROM roles WHERE code = 'owner'",
+                [&user.id],
             )?;
             audit(tx, &user.id, "owner.created")?;
             Ok(true)
@@ -125,7 +130,7 @@ impl Auth {
             return Err(AuthError::SetupClosed);
         }
         runtime.session = Some(Session::new(user.clone(), 0));
-        Ok(Status::Authenticated { user })
+        self.active_status(&mut runtime, false)
     }
 
     pub fn login(&self, username: &str, password: &str) -> Result<Status> {
@@ -177,7 +182,7 @@ impl Auth {
                             session: Some(Session::new(user.clone(), revision)),
                             ..Runtime::default()
                         };
-                        return Ok(Status::Authenticated { user });
+                        return self.active_status(&mut runtime, false);
                     }
                 }
             } else {
@@ -266,27 +271,23 @@ impl Auth {
         let Some(session) = runtime.session.as_mut() else {
             return Ok(Status::Locked);
         };
-        let (valid, timeout) = self.db.transaction(|tx| {
-            let valid = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM users WHERE id = ?1 AND active = 1 AND security_revision = ?2)",
-                params![session.user.id, session.revision], |row| row.get::<_, bool>(0),
-            )?;
-            let timeout = tx.query_row("SELECT inactivity_seconds FROM application_settings WHERE id = 1", [], |row| row.get::<_, u32>(0))?;
-            Ok((valid, timeout))
+        let permissions = self.db.transaction(|tx| {
+            if session_valid(tx, session)? {
+                Ok(Some(permissions_for(tx, &session.user.id)?))
+            } else {
+                Ok(None)
+            }
         })?;
-        let expired = timeout != 0
-            && session.last_activity.elapsed().map_or(true, |elapsed| {
-                elapsed >= Duration::from_secs(u64::from(timeout))
-            });
-        if !valid || expired {
+        let Some(permissions) = permissions else {
             runtime.session = None;
             return Ok(Status::Locked);
-        }
+        };
         if activity {
             session.last_activity = SystemTime::now();
         }
         Ok(Status::Authenticated {
             user: session.user.clone(),
+            permissions,
         })
     }
 }
@@ -453,5 +454,340 @@ mod tests {
             auth.login("owner", &password),
             Err(AuthError::InvalidCredentials)
         );
+    }
+}
+
+fn session_valid(tx: &Transaction<'_>, session: &Session) -> crate::Result<bool> {
+    let valid: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM users WHERE id = ?1 AND active = 1 AND security_revision = ?2)",
+        params![session.user.id, session.revision], |row| row.get(0),
+    )?;
+    let timeout = tx.query_row(
+        "SELECT inactivity_seconds FROM application_settings WHERE id = 1",
+        [],
+        |row| row.get::<_, u32>(0),
+    )?;
+    Ok(valid
+        && (timeout == 0
+            || session
+                .last_activity
+                .elapsed()
+                .is_ok_and(|elapsed| elapsed < Duration::from_secs(u64::from(timeout)))))
+}
+
+fn permissions_for(tx: &Transaction<'_>, user_id: &str) -> crate::Result<Vec<String>> {
+    let mut query = tx.prepare(
+        "SELECT DISTINCT rp.permission FROM user_roles ur
+         JOIN role_permissions rp ON rp.role_id = ur.role_id
+         WHERE ur.user_id = ?1 ORDER BY rp.permission",
+    )?;
+    let permissions = query
+        .query_map([user_id], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(permissions)
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ManagedUser {
+    #[serde(flatten)]
+    user: User,
+    active: bool,
+    roles: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Administration {
+    users: Vec<ManagedUser>,
+    roles: Vec<String>,
+    inactivity_seconds: u32,
+}
+
+pub struct UserEdit<'a> {
+    pub id: Option<&'a str>,
+    pub username: &'a str,
+    pub display_name: &'a str,
+    pub roles: &'a [String],
+    pub active: bool,
+    pub password: Option<&'a str>,
+}
+
+impl Auth {
+    pub fn administration(&self) -> Result<Administration> {
+        self.authorized(&["users.read", "settings.manage"], |tx, _| {
+            let mut query = tx.prepare(
+                "SELECT id, username, display_name, active FROM users ORDER BY username",
+            )?;
+            let users = query.query_map([], |row| {
+                Ok(ManagedUser {
+                    user: User {
+                        id: row.get(0)?,
+                        username: row.get(1)?,
+                        display_name: row.get(2)?,
+                    },
+                    active: row.get(3)?,
+                    roles: Vec::new(),
+                })
+            })?;
+            let mut users = users.collect::<rusqlite::Result<Vec<_>>>()?;
+            let mut roles = tx.prepare(
+                "SELECT roles.code FROM roles JOIN user_roles ON user_roles.role_id = roles.id
+                 WHERE user_roles.user_id = ?1 ORDER BY roles.code",
+            )?;
+            for user in &mut users {
+                user.roles = roles
+                    .query_map([&user.user.id], |row| row.get(0))?
+                    .collect::<rusqlite::Result<_>>()?;
+            }
+            let mut query = tx.prepare("SELECT code FROM roles ORDER BY code")?;
+            let roles = query
+                .query_map([], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            let inactivity_seconds = tx.query_row(
+                "SELECT inactivity_seconds FROM application_settings WHERE id = 1",
+                [],
+                |row| row.get(0),
+            )?;
+            Ok(Ok(Administration {
+                users,
+                roles,
+                inactivity_seconds,
+            }))
+        })
+    }
+
+    pub fn save_user(&self, edit: UserEdit<'_>) -> Result<()> {
+        let permission = if edit.id.is_some() {
+            "users.update"
+        } else {
+            "users.create"
+        };
+        let mut required = vec![permission, "roles.manage"];
+        if !edit.active {
+            required.push("users.disable");
+        }
+        // Gate expensive hashing and return no account-specific validation to unauthorized callers.
+        self.authorized(&required, |_, _| Ok(Ok(())))?;
+        let username = normalize_username(edit.username).ok_or(AuthError::InvalidProfile)?;
+        let name = edit.display_name.trim();
+        if name.is_empty()
+            || name.chars().count() > 120
+            || name.chars().any(char::is_control)
+            || edit.roles.is_empty()
+            || edit.roles.len() > 4
+        {
+            return Err(AuthError::InvalidProfile);
+        }
+        let mut roles = edit.roles.to_vec();
+        roles.sort();
+        roles.dedup();
+        let hash = edit
+            .password
+            .map(|password| {
+                validate_new_password(password, password)?;
+                hash_password(password)
+            })
+            .transpose()?;
+        if edit.id.is_none() && hash.is_none() {
+            return Err(AuthError::PasswordPolicy);
+        }
+
+        self.authorized(&required, |tx, actor| {
+            let role_ids = roles.iter().map(|code| {
+                tx.query_row("SELECT id FROM roles WHERE code = ?1", [code], |row| row.get::<_, String>(0)).optional()
+            }).collect::<rusqlite::Result<Option<Vec<_>>>>()?;
+            let Some(role_ids) = role_ids else { return Ok(Err(AuthError::InvalidProfile)); };
+            let id = edit.id.map(str::to_owned).unwrap_or_else(uuid);
+            let duplicate: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM users WHERE username = ?1 AND id <> ?2)",
+                params![username, id], |row| row.get(0),
+            )?;
+            if duplicate { return Ok(Err(AuthError::DuplicateUsername)); }
+
+            if edit.id.is_some() {
+                let Some((active, owner)) = tx.query_row(
+                    "SELECT active, EXISTS(SELECT 1 FROM user_roles JOIN roles ON roles.id = user_roles.role_id
+                     WHERE user_roles.user_id = users.id AND roles.code = 'owner') FROM users WHERE id = ?1",
+                    [&id], |row| Ok((row.get::<_, bool>(0)?, row.get::<_, bool>(1)?)),
+                ).optional()? else { return Ok(Err(AuthError::UnknownAccount)); };
+                if id == actor && hash.is_some() { return Ok(Err(AuthError::Forbidden)); }
+                if active && owner && (!edit.active || !roles.iter().any(|role| role == "owner")) {
+                    let others: bool = tx.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM users JOIN user_roles ON user_roles.user_id = users.id
+                         JOIN roles ON roles.id = user_roles.role_id
+                         WHERE users.active = 1 AND roles.code = 'owner' AND users.id <> ?1)",
+                        [&id], |row| row.get(0),
+                    )?;
+                    if !others { return Ok(Err(AuthError::LastOwner)); }
+                }
+                tx.execute(
+                    "UPDATE users SET username = ?1, display_name = ?2, active = ?3,
+                     password_hash = coalesce(?4, password_hash), security_revision = security_revision + 1
+                     WHERE id = ?5",
+                    params![username, name, edit.active, hash, id],
+                )?;
+                tx.execute("DELETE FROM user_roles WHERE user_id = ?1", [&id])?;
+                audit_entity(tx, actor, "user.updated", &id)?;
+                audit_entity(tx, actor, "user.roles_assigned", &id)?;
+                if edit.active != active {
+                    audit_entity(tx, actor, if edit.active { "user.activated" } else { "user.disabled" }, &id)?;
+                }
+                if hash.is_some() { audit_entity(tx, actor, "password.reset", &id)?; }
+            } else {
+                tx.execute(
+                    "INSERT INTO users (id, username, display_name, password_hash, active) VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![id, username, name, hash, edit.active],
+                )?;
+                audit_entity(tx, actor, "user.created", &id)?;
+                audit_entity(tx, actor, "user.roles_assigned", &id)?;
+            }
+            for role_id in role_ids {
+                tx.execute("INSERT INTO user_roles (user_id, role_id) VALUES (?1, ?2)", params![id, role_id])?;
+            }
+            Ok(Ok(()))
+        })
+    }
+
+    pub fn configure_inactivity(&self, seconds: u32) -> Result<()> {
+        self.authorized(&["settings.manage"], |tx, actor| {
+            if seconds > 86_400 {
+                return Ok(Err(AuthError::InvalidProfile));
+            }
+            tx.execute(
+                "UPDATE application_settings SET inactivity_seconds = ?1 WHERE id = 1",
+                [seconds],
+            )?;
+            audit_entity(tx, actor, "settings.inactivity_changed", "1")?;
+            Ok(Ok(()))
+        })
+    }
+
+    fn authorized<T>(
+        &self,
+        required: &[&str],
+        operation: impl FnOnce(&Transaction<'_>, &str) -> crate::Result<Result<T>>,
+    ) -> Result<T> {
+        let mut runtime = self
+            .runtime
+            .lock()
+            .map_err(|_| AuthError::DatabaseUnavailable)?;
+        let session = runtime.session.as_ref().ok_or(AuthError::Locked)?;
+        let result = self.db.transaction(|tx| {
+            if !session_valid(tx, session)? {
+                return Ok(Err(AuthError::Locked));
+            }
+            let grants = permissions_for(tx, &session.user.id)?;
+            if required
+                .iter()
+                .any(|permission| !grants.iter().any(|grant| grant == permission))
+            {
+                return Ok(Err(AuthError::Forbidden));
+            }
+            operation(tx, &session.user.id)
+        })?;
+        if matches!(result, Err(AuthError::Locked)) {
+            runtime.session = None;
+        }
+        result
+    }
+}
+
+fn audit_entity(
+    tx: &Transaction<'_>,
+    actor: &str,
+    action: &str,
+    entity: &str,
+) -> crate::Result<()> {
+    tx.execute(
+        "INSERT INTO audit_events (id, actor_id, action, entity_id) VALUES (?1, ?2, ?3, ?4)",
+        params![uuid(), actor, action, entity],
+    )?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod permissions_tests {
+    use super::*;
+
+    #[test]
+    fn role_defaults_last_owner_and_revision_revocation() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Arc::new(Database::new(dir.path().to_owned()));
+        let owner = Auth::new(db.clone());
+        assert!(matches!(owner.administration(), Err(AuthError::Locked)));
+        let password = uuid();
+        let Status::Authenticated { user, .. } = owner
+            .setup("Test Owner", "owner", &password, &password)
+            .unwrap()
+        else {
+            panic!("expected owner");
+        };
+        let owner_roles = vec!["owner".to_owned()];
+        assert_eq!(
+            owner.save_user(UserEdit {
+                id: Some(&user.id),
+                username: "owner",
+                display_name: "Owner",
+                roles: &owner_roles,
+                active: false,
+                password: None,
+            }),
+            Err(AuthError::LastOwner)
+        );
+
+        for (role, present, absent) in [
+            ("manager", "inventory.adjust", "backup.restore"),
+            ("cashier", "pos.sell", "reports.profit.read"),
+            ("inventory_clerk", "purchases.manage", "pos.sell"),
+        ] {
+            let roles = vec![role.to_owned()];
+            owner
+                .save_user(UserEdit {
+                    id: None,
+                    username: role,
+                    display_name: role,
+                    roles: &roles,
+                    active: true,
+                    password: Some(&password),
+                })
+                .unwrap();
+            let employee = Auth::new(db.clone());
+            let Status::Authenticated { user, permissions } =
+                employee.login(role, &password).unwrap()
+            else {
+                panic!("expected employee");
+            };
+            assert!(permissions.iter().any(|permission| permission == present));
+            assert!(!permissions.iter().any(|permission| permission == absent));
+            assert!(matches!(
+                employee.administration(),
+                Err(AuthError::Forbidden)
+            ));
+            assert_eq!(
+                employee.save_user(UserEdit {
+                    id: Some(&user.id),
+                    username: role,
+                    display_name: role,
+                    roles: &owner_roles,
+                    active: true,
+                    password: None,
+                }),
+                Err(AuthError::Forbidden)
+            );
+            owner
+                .save_user(UserEdit {
+                    id: Some(&user.id),
+                    username: role,
+                    display_name: role,
+                    roles: &roles,
+                    active: false,
+                    password: None,
+                })
+                .unwrap();
+            assert_eq!(employee.status(false), Ok(Status::Locked));
+        }
+        owner.configure_inactivity(0).unwrap();
+        assert_eq!(owner.administration().unwrap().inactivity_seconds, 0);
     }
 }

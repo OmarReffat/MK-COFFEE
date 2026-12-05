@@ -27,7 +27,7 @@ async function mountApp() {
   document.body.append(root)
   await router.isReady()
   app.provide(authTransport, async () => ({
-    state: 'authenticated', user: { id: 'synthetic', username: 'tester', displayName: 'Test' },
+    state: 'authenticated', permissions: sections.map(section => section.permission), user: { id: 'synthetic', username: 'tester', displayName: 'Test' },
   }))
   app.mount(root)
   await Promise.resolve()
@@ -50,7 +50,7 @@ describe('application shell', () => {
   it('renders and labels every planned module when navigating', async () => {
     const { get, router } = await mountApp()
 
-    for (const section of sections) {
+    for (const section of sections.filter(section => section.path !== '/settings')) {
       await router.push(section.path)
       expect(get('h1').textContent).toBe(t(section.title))
       expect(get('main').textContent).toContain('هذا القسم لم يُنفّذ بعد.')

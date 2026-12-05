@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { Coffee, Menu, PanelRightClose, PanelRightOpen, X } from '@lucide/vue'
-import { nextTick, ref, watch } from 'vue'
+import { computed, inject, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { canAccess } from '../auth/permissions'
 import { t } from '../localization'
 import { home, sections } from '../router/sections'
 
-const navigation = [home, ...sections]
+const allowed = inject(canAccess, () => false)
+const navigation = computed(() => [home, ...sections.filter(item => allowed(item.permission))])
 const menuOpen = ref(false)
 const sidebarCollapsed = ref(false)
 const content = ref<HTMLElement | null>(null)

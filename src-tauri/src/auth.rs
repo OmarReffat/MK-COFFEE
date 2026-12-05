@@ -62,3 +62,68 @@ pub async fn auth_action(
     .await
     .map_err(|_| AuthError::DatabaseUnavailable)?
 }
+
+use mk_coffee_database::auth::{Administration, UserEdit};
+use serde::Serialize;
+
+#[derive(Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum AdminRequest {
+    Read,
+    SaveUser {
+        id: Option<String>,
+        username: String,
+        display_name: String,
+        roles: Vec<String>,
+        active: bool,
+        password: Option<Secret>,
+    },
+    ConfigureInactivity {
+        seconds: u32,
+    },
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum AdminResponse {
+    Data(Administration),
+    Saved(()),
+}
+
+#[tauri::command]
+pub async fn admin_action(
+    auth: tauri::State<'_, Arc<Auth>>,
+    request: AdminRequest,
+) -> Result<AdminResponse, AuthError> {
+    let auth = auth.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || match request {
+        AdminRequest::Read => auth.administration().map(AdminResponse::Data),
+        AdminRequest::SaveUser {
+            id,
+            username,
+            display_name,
+            roles,
+            active,
+            password,
+        } => auth
+            .save_user(UserEdit {
+                id: id.as_deref(),
+                username: &username,
+                display_name: &display_name,
+                roles: &roles,
+                active,
+                password: password.as_ref().map(|secret| secret.0.as_str()),
+            })
+            .map(AdminResponse::Saved),
+        AdminRequest::ConfigureInactivity { seconds } => {
+            auth.configure_inactivity(seconds).map(AdminResponse::Saved)
+        }
+    })
+    .await
+    .map_err(|_| AuthError::DatabaseUnavailable)?
+}
