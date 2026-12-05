@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 import process from 'node:process'
@@ -76,6 +77,19 @@ try {
 
   await send('Network.enable')
   await send('Page.reload', { ignoreCache: true })
+  const password = randomUUID()
+  async function submit(fields) {
+    await evaluate(`(() => {
+      for (const [name, value] of Object.entries(${JSON.stringify(fields)})) {
+        const input = document.querySelector('input[name="' + name + '"]')
+        input.value = value
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+      document.querySelector('form').requestSubmit()
+    })()`)
+  }
+  await until(() => evaluate("Boolean(document.querySelector('input[name=displayName]'))"), 'first-run owner setup')
+  await submit({ displayName: 'Synthetic Owner', username: 'tester', password, confirmation: password })
   await until(() => evaluate("document.querySelector('h1')?.textContent === 'الرئيسية'"), 'the home screen')
   assert.equal(await evaluate("document.documentElement.dir"), 'rtl')
   assert.equal(await evaluate("document.documentElement.scrollWidth === innerWidth"), true)
@@ -103,6 +117,10 @@ try {
   await until(() => evaluate("location.hash === '#/pos'"), 'the POS route')
   adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
   await until(() => evaluate("document.querySelector('h1')?.textContent === 'الرئيسية'"), 'the home screen')
+  await evaluate(`[...document.querySelectorAll('button')].find((button) => button.textContent.trim() === 'قفل التطبيق').click()`)
+  await until(() => evaluate("Boolean(document.querySelector('input[name=username]'))"), 'lock screen')
+  await submit({ username: 'tester', password })
+  await until(() => evaluate("document.querySelector('h1')?.textContent === 'الرئيسية'"), 'home after login')
   const origin = await evaluate('location.origin')
   assert.ok(requests.length > 0, 'Expected WebView resource requests')
   assert.ok(requests.every((url) => url.startsWith(origin + '/') || url.startsWith('data:')))

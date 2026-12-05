@@ -1,3 +1,4 @@
+import { authTransport } from './auth/transport'
 import { createPinia } from 'pinia'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createApp, nextTick } from 'vue'
@@ -25,7 +26,12 @@ async function mountApp() {
 
   document.body.append(root)
   await router.isReady()
+  app.provide(authTransport, async () => ({
+    state: 'authenticated', user: { id: 'synthetic', username: 'tester', displayName: 'Test' },
+  }))
   app.mount(root)
+  await Promise.resolve()
+  await nextTick()
   cleanup = () => {
     app.unmount()
     root.remove()

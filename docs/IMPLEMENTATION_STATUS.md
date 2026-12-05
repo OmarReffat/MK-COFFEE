@@ -45,3 +45,7 @@ Local verification passed five database tests with SQLite 3.54.1. The native fea
 ## Phase 02.2 — Schema and migrations
 
 Version 2 adds normalized tables for local access control, configuration, audit, catalog, inventory, purchasing, sales, shifts, and expenses. The migration fixture upgrades a version 1 file, preserves its ledger record, and verifies integer monetary and quantity precision plus foreign-key enforcement. Business workflows remain pending.
+
+## Phase 02.3 — Authentication checkpoint
+
+Owner setup, Argon2id storage, login, logout, manual lock, password change, and native session expiry are implemented. The app shell is gated by native session status. Version 3 adds account security revisions. Authentication tests use synthetic runtime-generated credentials. Platform startup and IPC smoke tests run in CI. Inactivity configuration and user administration are tracked with authorization. Backup restore on first run and device-specific password timing remain pending.

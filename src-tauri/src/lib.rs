@@ -1,3 +1,5 @@
+mod auth;
+
 use std::sync::Arc;
 use tauri::Manager;
 
@@ -8,7 +10,9 @@ pub fn run() {
             let database = Arc::new(mk_coffee_database::Database::new(
                 app.path().app_local_data_dir()?,
             ));
-            app.manage(database.clone());
+            app.manage(Arc::new(mk_coffee_database::auth::Auth::new(
+                database.clone(),
+            )));
             tauri::async_runtime::spawn_blocking(move || {
                 if let Err(code) = database.initialize() {
                     eprintln!("MK COFFEE database initialization: {code:?}");
@@ -16,6 +20,7 @@ pub fn run() {
             });
             Ok(())
         })
+        .invoke_handler(tauri::generate_handler![auth::auth_action])
         .run(tauri::generate_context!())
         .expect("Failed to start MK COFFEE");
 }
@@ -39,7 +44,7 @@ mod tests {
             directives,
             [
                 "default-src 'self'",
-                "connect-src 'none'",
+                "connect-src ipc: http://ipc.localhost",
                 "img-src 'self' data:",
                 "font-src 'self'",
                 "style-src 'self'",
@@ -54,10 +59,14 @@ mod tests {
         assert!(security["assetProtocol"]["enable"].is_null());
         assert!(config["plugins"].is_null());
         assert!(config["app"]["withGlobalTauri"].is_null());
-        let capabilities = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities");
-        assert!(
-            !capabilities.exists(),
-            "Review any capability additions explicitly"
+        let capability: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/auth.json")).unwrap();
+        assert_eq!(capability["windows"], serde_json::json!(["main"]));
+        assert_eq!(
+            capability["permissions"],
+            serde_json::json!(["allow-auth-action"])
         );
+        assert_eq!(capability["local"], true);
+        assert!(capability["remote"].is_null());
     }
 }

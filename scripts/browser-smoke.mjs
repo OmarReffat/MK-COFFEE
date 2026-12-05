@@ -34,6 +34,16 @@ try {
       })
     })
     const page = await context.newPage()
+    await page.addInitScript(() => {
+      Object.defineProperty(globalThis, '__TAURI_INTERNALS__', {
+        value: {
+          invoke: async (command) => {
+            if (command !== 'auth_action') throw new Error('Unexpected test command')
+            return { state: 'authenticated', user: { id: 'fixture', username: 'tester', displayName: 'Test' } }
+          },
+        },
+      })
+    })
     page.on('pageerror', () => failures.push('Uncaught browser error'))
     page.on('console', (message) => {
       if (message.type() === 'error') failures.push('Browser console error')

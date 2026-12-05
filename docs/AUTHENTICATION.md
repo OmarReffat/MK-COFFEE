@@ -1,0 +1,9 @@
+# Authentication
+
+First-run setup creates a single owner and its role assignment in one transaction. Setup is unavailable once any account exists. Usernames are trimmed and normalized to lowercase ASCII and accept letters, digits, dots, underscores, and hyphens. New passwords use at least 12 characters and at most 256 UTF-8 bytes. Form password values are cleared upon submission. Rust zeroizes command-owned password strings on drop. This does not guarantee erasure of intermediate WebView or native transport buffers.
+
+Argon2id version 19 uses 19456 KiB of memory, two iterations, one lane, a fresh 16-byte salt from the operating-system random source, and a 32-byte output. The PHC record stores algorithm and cost metadata. Successful verification upgrades below-policy cost parameters. Verification refuses cost parameters beyond the native workload ceiling. Performance has been exercised in host tests. Windows and Android timing measurements remain pending.
+
+Rust owns one in-memory session per app process. A restart requires login. The session checks account status, revision, and inactivity before reporting access. Explicit lock and logout clear the session. Password changes require the current password, increment the revision, and require a fresh login. Three failed login attempts trigger a one-second delay that grows to at most 30 seconds. Missing and disabled accounts return the same credential error. There are no permanent login lockouts.
+
+The initial inactivity limit is five minutes. The UI reports trusted interactions and checks status on focus, resume, and a periodic timer. Every native protected operation must revalidate access independently. Login is an application access gate. It cannot protect the plaintext SQLite file from direct filesystem access. There are no default accounts or universal recovery passwords. Owner configuration, employee password resets, and the recovery workflow are separate checkpoints.

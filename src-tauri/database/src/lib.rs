@@ -1,3 +1,5 @@
+pub mod auth;
+
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use std::{
     fs::{self, DirBuilder, File},
@@ -12,6 +14,7 @@ const SQLITE_HEADER: &[u8; 16] = b"SQLite format 3\0";
 const MIGRATIONS: &[&str] = &[
     include_str!("001_initial.sql"),
     include_str!("002_domains.sql"),
+    include_str!("003_sessions.sql"),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
