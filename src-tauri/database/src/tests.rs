@@ -92,6 +92,8 @@ fn rejects_future_version_and_migrations_are_transactional() {
         .unwrap();
     assert_eq!(tables, 0);
     connection.pragma_update(None, "user_version", 99).unwrap();
+    drop(connection);
+    drop(db);
     assert_eq!(
         Database::new(dir.path().to_owned()).initialize(),
         Err(DatabaseError::FutureSchema)

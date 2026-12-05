@@ -1,8 +1,9 @@
 pub mod auth;
+pub mod backup;
 
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use std::{
-    fs::{self, DirBuilder, File},
+    fs::{self, DirBuilder, File, OpenOptions},
     io::{ErrorKind, Read},
     path::{Path, PathBuf},
     sync::Mutex,
@@ -49,6 +50,7 @@ type Result<T> = std::result::Result<T, DatabaseError>;
 pub struct Database {
     path: PathBuf,
     connection: Mutex<Option<Connection>>,
+    process_lock: Mutex<Option<File>>,
 }
 
 impl Database {
@@ -56,6 +58,7 @@ impl Database {
         Self {
             path: data_dir.join("mkcoffee.db"),
             connection: Mutex::new(None),
+            process_lock: Mutex::new(None),
         }
     }
 
@@ -91,9 +94,37 @@ impl Database {
             .lock()
             .map_err(|_| DatabaseError::OperationFailed)?;
         if state.is_none() {
+            self.acquire_process_lock()?;
             *state = Some(open_database(&self.path)?);
         }
         operation(state.as_mut().ok_or(DatabaseError::OperationFailed)?)
+    }
+    fn acquire_process_lock(&self) -> Result<()> {
+        let mut guard = self
+            .process_lock
+            .lock()
+            .map_err(|_| DatabaseError::OperationFailed)?;
+        if guard.is_some() {
+            return Ok(());
+        }
+        let dir = self
+            .path
+            .parent()
+            .ok_or(DatabaseError::StorageUnavailable)?;
+        create_private_directory(dir)?;
+        let mut options = OpenOptions::new();
+        options.read(true).write(true).create(true).truncate(false);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let lock = options
+            .open(dir.join("mkcoffee.lock"))
+            .map_err(|_| DatabaseError::StorageUnavailable)?;
+        lock.try_lock().map_err(|_| DatabaseError::Busy)?;
+        *guard = Some(lock);
+        Ok(())
     }
 }
 
@@ -101,7 +132,13 @@ fn open_database(path: &Path) -> Result<Connection> {
     match fs::symlink_metadata(path) {
         Ok(metadata) if metadata.file_type().is_file() => {}
         Ok(_) => return Err(DatabaseError::UnsupportedFile),
-        Err(error) if error.kind() == ErrorKind::NotFound => create_database(path)?,
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            let recovery = path.with_file_name("mkcoffee.before-restore.db");
+            match fs::symlink_metadata(recovery) {
+                Err(error) if error.kind() == ErrorKind::NotFound => create_database(path)?,
+                _ => return Err(DatabaseError::StorageUnavailable),
+            }
+        }
         Err(_) => return Err(DatabaseError::StorageUnavailable),
     }
     let mut header = [0; SQLITE_HEADER.len()];
@@ -128,6 +165,12 @@ fn open_database(path: &Path) -> Result<Connection> {
         return Err(DatabaseError::IntegrityFailure);
     }
     migrate(&mut connection, MIGRATIONS)?;
+    let journal = connection.query_row("PRAGMA journal_mode = DELETE", [], |row| {
+        row.get::<_, String>(0)
+    })?;
+    if journal != "delete" {
+        return Err(DatabaseError::OperationFailed);
+    }
     Ok(connection)
 }
 
@@ -140,8 +183,7 @@ fn connect(path: &Path) -> Result<Connection> {
     Ok(connection)
 }
 
-fn create_database(path: &Path) -> Result<()> {
-    let parent = path.parent().ok_or(DatabaseError::StorageUnavailable)?;
+fn create_private_directory(parent: &Path) -> Result<()> {
     let mut directories = DirBuilder::new();
     directories.recursive(true);
     #[cfg(unix)]
@@ -152,6 +194,12 @@ fn create_database(path: &Path) -> Result<()> {
     directories
         .create(parent)
         .map_err(|_| DatabaseError::StorageUnavailable)?;
+    Ok(())
+}
+
+fn create_database(path: &Path) -> Result<()> {
+    let parent = path.parent().ok_or(DatabaseError::StorageUnavailable)?;
+    create_private_directory(parent)?;
     let staged =
         tempfile::NamedTempFile::new_in(parent).map_err(|_| DatabaseError::StorageUnavailable)?;
     {

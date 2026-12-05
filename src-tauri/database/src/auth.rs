@@ -349,14 +349,23 @@ fn hash_password(password: &str) -> Result<String> {
         .map_err(|_| AuthError::DatabaseUnavailable)
 }
 
+fn bounded_hash(parsed: &PasswordHash<'_>) -> bool {
+    parsed.algorithm.as_str() == "argon2id"
+        && parsed.version == Some(19)
+        && parsed.salt.is_some()
+        && parsed.hash.is_some()
+        && Params::try_from(parsed).is_ok_and(|params| {
+            params.m_cost() <= 65_536 && params.t_cost() <= 5 && params.p_cost() <= 4
+        })
+}
+
+pub(crate) fn valid_password_hash(hash: &str) -> bool {
+    PasswordHash::new(hash).is_ok_and(|parsed| bounded_hash(&parsed))
+}
+
 fn verify_password(password: &str, hash: &str) -> bool {
     PasswordHash::new(hash).is_ok_and(|parsed| {
-        let params = Params::try_from(&parsed);
-        parsed.algorithm.as_str() == "argon2id"
-            && parsed.version == Some(19)
-            && params.is_ok_and(|params| {
-                params.m_cost() <= 65_536 && params.t_cost() <= 5 && params.p_cost() <= 4
-            })
+        bounded_hash(&parsed)
             && Argon2::default()
                 .verify_password(password.as_bytes(), &parsed)
                 .is_ok()
@@ -789,5 +798,152 @@ mod permissions_tests {
         }
         owner.configure_inactivity(0).unwrap();
         assert_eq!(owner.administration().unwrap().inactivity_seconds, 0);
+    }
+}
+
+use crate::backup::{BackupError, Manifest, PreparedBackup};
+use serde::Deserialize;
+use std::{fs::File, io::Seek};
+
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum BackupFailure {
+    Auth(AuthError),
+    Container(BackupError),
+}
+
+impl From<AuthError> for BackupFailure {
+    fn from(error: AuthError) -> Self {
+        Self::Auth(error)
+    }
+}
+
+impl From<BackupError> for BackupFailure {
+    fn from(error: BackupError) -> Self {
+        Self::Container(error)
+    }
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BackupOperation {
+    Create,
+    Restore,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupHistory {
+    id: String,
+    created_at: String,
+    size_bytes: u64,
+}
+
+impl Auth {
+    fn backup_actor(
+        &self,
+        runtime: &mut Runtime,
+        operation: BackupOperation,
+    ) -> Result<Option<String>> {
+        if matches!(operation, BackupOperation::Restore) && !self.has_accounts()? {
+            return Ok(None);
+        }
+        let Status::Authenticated { user, permissions } = self.active_status(runtime, false)?
+        else {
+            return Err(AuthError::Locked);
+        };
+        let required = match operation {
+            BackupOperation::Create => "backup.create",
+            BackupOperation::Restore => "backup.restore",
+        };
+        if !permissions.iter().any(|permission| permission == required) {
+            return Err(AuthError::Forbidden);
+        }
+        Ok(Some(user.id))
+    }
+
+    pub fn check_backup(&self, operation: BackupOperation) -> Result<()> {
+        let mut runtime = self
+            .runtime
+            .lock()
+            .map_err(|_| AuthError::DatabaseUnavailable)?;
+        self.backup_actor(&mut runtime, operation)?;
+        Ok(())
+    }
+
+    pub fn export_backup(
+        &self,
+        publish: impl FnOnce(&mut File) -> std::io::Result<()>,
+    ) -> std::result::Result<Manifest, BackupFailure> {
+        let mut runtime = self
+            .runtime
+            .lock()
+            .map_err(|_| AuthError::DatabaseUnavailable)?;
+        let actor = self
+            .backup_actor(&mut runtime, BackupOperation::Create)?
+            .ok_or(AuthError::Forbidden)?;
+        let dir = self
+            .db
+            .path
+            .parent()
+            .ok_or(BackupError::StorageUnavailable)?;
+        let mut file = tempfile::tempfile_in(dir).map_err(|_| BackupError::StorageUnavailable)?;
+        let manifest = self.db.write_backup(&mut file)?;
+        let bytes = file
+            .stream_position()
+            .map_err(|_| BackupError::StorageUnavailable)?;
+        file.rewind().map_err(|_| BackupError::StorageUnavailable)?;
+        publish(&mut file).map_err(|_| BackupError::StorageUnavailable)?;
+        self.db.transaction(|tx| {
+            let id = uuid();
+            tx.execute(
+                "INSERT INTO backup_history (id, actor_id, created_at, schema_version, size_bytes)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![id, actor, manifest.created_at, manifest.schema_version, i64::try_from(bytes).unwrap_or(i64::MAX)],
+            )?;
+            audit_entity(tx, &actor, "backup.created", &id)?;
+            Ok(())
+        }).map_err(AuthError::from)?;
+        Ok(manifest)
+    }
+
+    pub fn backup_history(&self) -> Result<Vec<BackupHistory>> {
+        self.authorized(&["backup.create"], |tx, _| {
+            let mut statement = tx.prepare("SELECT id, created_at, size_bytes FROM backup_history ORDER BY created_at DESC LIMIT 250")?;
+            let entries = statement.query_map([], |row| Ok(BackupHistory {
+                id: row.get(0)?, created_at: row.get(1)?, size_bytes: row.get::<_, i64>(2)? as u64,
+            }))?;
+            Ok(Ok(entries.collect::<rusqlite::Result<_>>()?))
+        })
+    }
+
+    pub fn prepare_restore(
+        &self,
+        file: &mut File,
+    ) -> std::result::Result<(PreparedBackup, Option<String>), BackupFailure> {
+        let mut runtime = self
+            .runtime
+            .lock()
+            .map_err(|_| AuthError::DatabaseUnavailable)?;
+        let actor = self.backup_actor(&mut runtime, BackupOperation::Restore)?;
+        Ok((self.db.prepare_backup(file)?, actor))
+    }
+
+    pub fn restore(
+        &self,
+        backup: PreparedBackup,
+        expected_actor: Option<&str>,
+    ) -> std::result::Result<Manifest, BackupFailure> {
+        let mut runtime = self
+            .runtime
+            .lock()
+            .map_err(|_| AuthError::DatabaseUnavailable)?;
+        let actor = self.backup_actor(&mut runtime, BackupOperation::Restore)?;
+        if actor.as_deref() != expected_actor {
+            return Err(AuthError::Forbidden.into());
+        }
+        // The restored database may have entirely different accounts. Never carry a session across.
+        *runtime = Runtime::default();
+        Ok(self.db.restore_prepared(backup)?)
     }
 }

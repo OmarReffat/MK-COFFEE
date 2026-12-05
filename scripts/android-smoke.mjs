@@ -123,7 +123,7 @@ try {
   await until(() => evaluate("document.querySelector('h1')?.textContent === 'الرئيسية'"), 'home after login')
   const origin = await evaluate('location.origin')
   assert.ok(requests.length > 0, 'Expected WebView resource requests')
-  assert.ok(requests.every((url) => url.startsWith(origin + '/') || url.startsWith('data:')))
+  assert.ok(requests.every((url) => url.startsWith(origin + '/') || url.startsWith('data:') || /^(?:ipc:\/\/localhost|http:\/\/ipc\.localhost)\/auth_action(?:[?#]|$)/.test(url)))
   process.stdout.write('Android debug APK installed and started in airplane mode; hardware Back and local resources verified\n')
 } finally {
   socket?.close()

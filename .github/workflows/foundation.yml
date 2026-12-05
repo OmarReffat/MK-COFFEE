@@ -110,6 +110,12 @@ jobs:
           if-no-files-found: error
       - if: matrix.profile == 'debug'
         run: npm run tauri -- android build --debug --apk --ci --target aarch64 x86_64
+      - name: Verify Android native library alignment
+        if: matrix.profile == 'debug'
+        run: |
+          apk=$(find src-tauri/gen/android/app/build/outputs/apk -path '*/debug/*.apk' -print -quit)
+          test -n "$apk"
+          "$ANDROID_HOME/build-tools/37.0.0/zipalign" -c -P 16 4 "$apk"
       - name: Verify debug APK signature
         if: matrix.profile == 'debug'
         run: |

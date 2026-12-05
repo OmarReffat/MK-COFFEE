@@ -1,4 +1,5 @@
 mod auth;
+mod backup;
 
 use std::sync::Arc;
 use tauri::Manager;
@@ -6,6 +7,9 @@ use tauri::Manager;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_dialog::init())
+        .manage(backup::Selection::default())
         .setup(|app| {
             let database = Arc::new(mk_coffee_database::Database::new(
                 app.path().app_local_data_dir()?,
@@ -22,7 +26,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             auth::auth_action,
-            auth::admin_action
+            auth::admin_action,
+            backup::backup_action
         ])
         .run(tauri::generate_context!())
         .expect("Failed to start MK COFFEE");
@@ -67,7 +72,11 @@ mod tests {
         assert_eq!(capability["windows"], serde_json::json!(["main"]));
         assert_eq!(
             capability["permissions"],
-            serde_json::json!(["allow-auth-action", "allow-admin-action"])
+            serde_json::json!([
+                "allow-auth-action",
+                "allow-admin-action",
+                "allow-backup-action"
+            ])
         );
         assert_eq!(capability["local"], true);
         assert!(capability["remote"].is_null());

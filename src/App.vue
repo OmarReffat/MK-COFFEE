@@ -3,6 +3,7 @@ import { inject, onMounted, onUnmounted, provide, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import AppShell from './components/AppShell.vue'
 import { canAccess } from './auth/permissions'
+import BackupPanel from './auth/BackupPanel.vue'
 import AuthForm from './auth/AuthForm.vue'
 import { authTransport, nativeAuth } from './auth/transport'
 import type { Request, Status } from './auth/transport'
@@ -112,17 +113,25 @@ onUnmounted(() => {
       <button type="button" class="min-h-11 rounded-lg border px-3" @click="errors.dismiss">{{ t('dismiss') }}</button>
     </div>
     <AuthForm v-if="changing" mode="change" :busy="processing" :error="authError" @submit="request" />
-    <RouterView v-else />
+    <template v-else>
+      <RouterView />
+      <BackupPanel
+        v-if="router.currentRoute.value.path === '/settings' && (allowed('backup.create') || allowed('backup.restore'))"
+        class="mt-5" :can-create="allowed('backup.create')" :can-restore="allowed('backup.restore')"
+        @restored="request({ type: 'status' })"
+      />
+    </template>
   </AppShell>
   <main v-else class="app-layout grid min-h-dvh place-items-center p-4">
     <section class="my-4 grid w-full max-w-lg gap-4 rounded-2xl border border-mk-line bg-white p-6">
       <span dir="ltr" class="w-fit font-black text-mk-brown">MK COFFEE</span>
       <AuthForm v-if="status" :key="status.state" :mode="status.state" :busy="processing" :error="authError" @submit="request" />
-      <template v-else-if="authError">
+      <BackupPanel v-if="status?.state === 'setup'" :can-create="false" :can-restore="true" @restored="request({ type: 'status' })" />
+      <template v-if="!status && authError">
         <p role="alert">{{ t(authError) }}</p>
         <button type="button" class="min-h-11 rounded-lg border px-3" @click="request({ type: 'status' })">{{ t('retry') }}</button>
       </template>
-      <p v-else role="status">{{ t('working') }}</p>
+      <p v-else-if="!status" role="status">{{ t('working') }}</p>
     </section>
   </main>
 </template>
