@@ -74,6 +74,7 @@ fn rejects_future_version_and_migrations_are_transactional() {
     let mut connection = connect(&db.path).unwrap();
     let migrations = [
         MIGRATIONS[0],
+        MIGRATIONS[1],
         "CREATE TABLE partial (x INTEGER); INVALID SQL;",
     ];
     assert_eq!(
@@ -125,4 +126,37 @@ fn serializes_concurrent_writes() {
         Ok(())
     })
     .unwrap();
+}
+
+#[test]
+fn upgrades_existing_database_and_preserves_precision() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Database::new(dir.path().to_owned());
+    {
+        let mut conn = Connection::open(&db.path).unwrap();
+        conn.pragma_update(None, "application_id", APPLICATION_ID)
+            .unwrap();
+        migrate(&mut conn, &MIGRATIONS[..1]).unwrap();
+        conn.execute(
+            "UPDATE schema_migrations SET applied_at = '2000-01-01T00:00:00Z'",
+            [],
+        )
+        .unwrap();
+    }
+    db.transaction(|tx| {
+        assert_eq!(tx.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))?, 2);
+        assert_eq!(tx.query_row("SELECT applied_at FROM schema_migrations WHERE version = 1", [], |row| row.get::<_, String>(0))?, "2000-01-01T00:00:00Z");
+        tx.execute_batch(
+            "INSERT INTO invoices (id, business_date, issued_at, currency, total_minor)
+             VALUES ('00000000-0000-4000-8000-000000000001', '2026-12-05', '2026-12-05T00:00:00Z', 'EGP', 2550);
+             INSERT INTO invoice_items (id, invoice_id, name_snapshot, quantity_microunits, unit_price_minor, total_minor)
+             VALUES ('00000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000001', 'Synthetic item', 250000, 10200, 2550);",
+        )?;
+        assert_eq!(tx.query_row("SELECT total_minor, quantity_microunits FROM invoice_items", [], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
+        })?, (2550, 250000));
+        assert!(tx.execute("UPDATE invoices SET total_minor = 25.5", []).is_err());
+        assert!(tx.execute("UPDATE invoice_items SET invoice_id = 'missing'", []).is_err());
+        Ok(())
+    }).unwrap();
 }

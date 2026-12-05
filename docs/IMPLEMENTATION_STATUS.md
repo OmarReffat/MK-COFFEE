@@ -41,3 +41,7 @@ The new database crate owns bundled SQLite, staged creation, versioned migration
 Native platform builds and runtime checks are tracked separately from the database crate tests. The schema, authentication, permissions, backup/restore, and legacy import are separate checkpoints.
 
 Local verification passed five database tests with SQLite 3.54.1. The native feature tree resolved one SQLite provider using bundled SQLite.
+
+## Phase 02.2 — Schema and migrations
+
+Version 2 adds normalized tables for local access control, configuration, audit, catalog, inventory, purchasing, sales, shifts, and expenses. The migration fixture upgrades a version 1 file, preserves its ledger record, and verifies integer monetary and quantity precision plus foreign-key enforcement. Business workflows remain pending.

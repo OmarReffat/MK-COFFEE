@@ -9,7 +9,10 @@ use std::{
 
 const APPLICATION_ID: i64 = 0x4d4b4346;
 const SQLITE_HEADER: &[u8; 16] = b"SQLite format 3\0";
-const MIGRATIONS: &[&str] = &[include_str!("001_initial.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("001_initial.sql"),
+    include_str!("002_domains.sql"),
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DatabaseError {

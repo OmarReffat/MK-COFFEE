@@ -7,3 +7,11 @@ Startup uses a blocking task and manages a single connection behind a mutex. Wri
 First creation stages a migrated file in the target directory, flushes it, then publishes it without replacing an existing file. Unix directories and temporary database files use restrictive permissions. Windows relies on the user-local directory ACL. Existing files must have a SQLite header and the MK COFFEE application ID. The module rejects unfamiliar files, failed integrity checks, unavailable storage, and newer schema versions. It does not repair or overwrite them.
 
 The database is unencrypted. Anyone with sufficient filesystem access can read or modify it outside the app. IPC never exposes SQL or the internal path. The schema and authentication checkpoints build on this boundary.
+
+## Schema version 2
+
+Users, roles, permissions, and their assignment tables establish local authorization. Settings, audit events, and backup history hold application metadata. Product variants have a unit and price independent of other variants. Versioned recipes and signed inventory movements reference inventory items. Suppliers and purchases own purchase lines. Cafe tables and shifts can be linked to orders. Invoices retain historical names, totals, unit prices and optional costs independently of catalog edits. They can link to a reversed invoice. Payments are associated with invoices and may link to register transactions. Expenses retain a separate business date and optional category.
+
+Entity IDs are UUID strings. The schema checks length, and repositories must generate and validate UUIDs. UTC timestamps and local business dates are separate. EGP is the default currency. Values use integer minor units, and quantities use six decimal places in their associated unit. A quarter-unit is 250000 microunits. Boundary conversion must reject values that cannot be represented exactly. Rounding rules, accounting reversal semantics, and tender methods must be resolved in the relevant workflow before writes are enabled.
+
+Each upgrade executes in one IMMEDIATE transaction. Version 1 creates the migration ledger. Version 2 creates domain tables. Each applied version updates the ledger and SQLite user version in the same transaction.
