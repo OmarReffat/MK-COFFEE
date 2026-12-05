@@ -16,4 +16,4 @@ Entity IDs are UUID strings. The schema checks length, and repositories must gen
 
 Each upgrade executes in one IMMEDIATE transaction. Version 1 creates the migration ledger. Version 2 creates domain tables. Each applied version updates the ledger and SQLite user version in the same transaction.
 
-Version 3 introduces security revisions. Version 4 seeds the permission catalog and role grants. Version 5 adds legacy import metadata and staging records. An advisory OS lock in the private directory serializes app instances so a second instance cannot retain an open connection across restore.
+Version 3 introduces security revisions. Version 4 seeds the permission catalog and role grants. Version 5 adds legacy import metadata and staging records. Version 6 extends café tables with unique numbers, service and active flags, and timestamps. Eight default tables are inserted only when a new database is staged for first creation. An advisory OS lock in the private directory serializes app instances so a second instance cannot retain an open connection across restore.

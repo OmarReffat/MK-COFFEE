@@ -26,6 +26,13 @@ pub enum AuthError {
     DuplicateUsername,
     LastOwner,
     UnknownAccount,
+    InvalidTableNumber,
+    InvalidTableName,
+    DuplicateTableNumber,
+    DuplicateTableName,
+    UnknownTable,
+    TableHasHistory,
+    InactiveTable,
 }
 
 impl From<DatabaseError> for AuthError {

@@ -22,3 +22,9 @@ Open `http://localhost:1420`. Run `npm run lint`, `npm run typecheck`, `npm test
 Phase 02 uses bundled, unencrypted SQLite. It adds owner setup, local authentication, user management, portable backups and staged legacy import. See the [database design](docs/DATABASE.md), [recovery guide](docs/RECOVERY_GUIDE.md), and [test report](docs/PHASE_02_TEST_REPORT.md).
 
 The original business reference is tracked under the literal filename `MK%20COFFEE.html`. It is separate from the Vite entry point and contains its own legacy dependencies.
+
+## Tables management
+
+New installations start with eight tables. From **Tables**, cashiers can update service status, while owners and managers can configure the table list and deactivate unavailable tables. Tables with order history can be deactivated. They remain linked to their historical orders. The occupied count will use active POS orders when that workflow is implemented.
+
+Tables are stored in local SQLite and included in portable backups. Database and backup encryption remain outstanding. See the [architecture](docs/ARCHITECTURE.md) and [implementation status](docs/IMPLEMENTATION_STATUS.md).

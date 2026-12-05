@@ -5,6 +5,7 @@ import type { MessageKey } from '../localization'
 import AdministrationView from '../views/AdministrationView.vue'
 import HomeView from '../views/HomeView.vue'
 import SectionView from '../views/SectionView.vue'
+import TablesView from '../views/TablesView.vue'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -21,8 +22,8 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
       { path: home.path, component: HomeView, meta: { title: home.title } },
       ...sections.map((section) => ({
         path: section.path,
-        component: section.path === '/settings' ? AdministrationView : SectionView,
-        props: { title: section.title, icon: section.icon },
+        component: section.path === '/settings' ? AdministrationView : section.path === '/tables' ? TablesView : SectionView,
+        props: section.path === '/settings' || section.path === '/tables' ? false : { title: section.title, icon: section.icon },
         meta: { title: section.title, permission: section.permission, width: 'width' in section ? section.width : 'standard' as const },
       })),
       { path: '/:pathMatch(.*)*', redirect: '/' },

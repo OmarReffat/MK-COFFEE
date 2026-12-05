@@ -1,6 +1,21 @@
 import { ref } from 'vue'
 
 const ar = {
+  totalTables: 'كل الطاولات', available: 'متاحة', occupied: 'مشغولة', outOfService: 'خارج الخدمة',
+  tableStatusFilter: 'تصفية حسب حالة الطاولة', tableActions: 'إجراءات الطاولة', addTable: 'إضافة طاولة',
+  editTable: 'تعديل الطاولة', tableNumber: 'رقم الطاولة', deleteTable: 'حذف الطاولة',
+  deactivateTable: 'إيقاف الطاولة', reactivateTable: 'إعادة تفعيل الطاولة', inactiveTableLabel: 'غير نشطة',
+  takeTableOutOfService: 'إخراج من الخدمة', returnTableToService: 'إعادة إلى الخدمة',
+  deleteTableConfirm: 'سيُحذف إعداد الطاولة نهائيًا. يمكنك إيقافها للاحتفاظ بإعدادها.',
+  deactivateTableConfirm: 'ستظهر الطاولة خارج الخدمة حتى تعيد تفعيلها. سيُحفظ إعدادها وسجلها.',
+  backToTableActions: 'رجوع إلى الإجراءات',
+  tableHasHistory: 'للطاولة طلبات مسجلة. أوقفها للاحتفاظ بالسجل.',
+  tableMissing: 'لم تعد هذه الطاولة موجودة.', tableInactive: 'فعّل الطاولة قبل تغيير حالة الخدمة.',
+  tableNumberInvalid: 'أدخل رقمًا صحيحًا من ١ إلى ٢١٤٧٤٨٣٦٤٧.',
+  tableNumberDuplicate: 'رقم الطاولة مستخدم بالفعل.',
+  tableNameInvalid: 'أدخل اسمًا صالحًا من ١ إلى ٨٠ حرفًا.',
+  tableNameDuplicate: 'اسم الطاولة مستخدم بالفعل.',
+  noTables: 'لا توجد طاولات مسجلة.', noTablesInFilter: 'لا توجد طاولات بهذه الحالة.',
   more: 'المزيد', themeLight: 'الوضع الفاتح', themeDark: 'الوضع الداكن',
   arabic: 'العربية', english: 'English', language: 'اللغة',
   profile: 'الحساب', workspace: 'مساحة عمل المقهى', quickActions: 'الوصول السريع',
@@ -98,6 +113,21 @@ const ar = {
 export type MessageKey = keyof typeof ar
 
 const en: Record<MessageKey, string> = {
+  totalTables: 'All tables', available: 'Available', occupied: 'Occupied', outOfService: 'Out of service',
+  tableStatusFilter: 'Filter by table status', tableActions: 'Table actions', addTable: 'Add table',
+  editTable: 'Edit table', tableNumber: 'Table number', deleteTable: 'Delete table',
+  deactivateTable: 'Deactivate table', reactivateTable: 'Reactivate table', inactiveTableLabel: 'Inactive',
+  takeTableOutOfService: 'Take out of service', returnTableToService: 'Return to service',
+  deleteTableConfirm: 'This permanently removes the table configuration. Deactivate the table to keep it.',
+  deactivateTableConfirm: 'The table will be out of service until reactivated. Its configuration and history will be kept.',
+  backToTableActions: 'Back to table actions',
+  tableHasHistory: 'This table has recorded orders. Deactivate it to keep its history.',
+  tableMissing: 'This table no longer exists.', tableInactive: 'Reactivate the table before changing its service status.',
+  tableNumberInvalid: 'Enter a whole number from 1 to 2,147,483,647.',
+  tableNumberDuplicate: 'This table number is already in use.',
+  tableNameInvalid: 'Enter a valid name with 1–80 characters.',
+  tableNameDuplicate: 'This table name is already in use.',
+  noTables: 'No tables have been added.', noTablesInFilter: 'No tables have this status.',
   more: 'More', themeLight: 'Light mode', themeDark: 'Dark mode',
   arabic: 'العربية', english: 'English', language: 'Language',
   profile: 'Account', workspace: 'Café workspace', quickActions: 'Quick access',

@@ -1,6 +1,7 @@
 pub mod auth;
 pub mod backup;
 pub mod legacy;
+pub mod tables;
 
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use std::{
@@ -19,6 +20,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("003_sessions.sql"),
     include_str!("004_permissions.sql"),
     include_str!("005_legacy.sql"),
+    include_str!("006_tables.sql"),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -210,6 +212,7 @@ fn create_database(path: &Path) -> Result<()> {
         let mut connection = connect(staged.path())?;
         connection.pragma_update(None, "application_id", APPLICATION_ID)?;
         migrate(&mut connection, MIGRATIONS)?;
+        tables::seed(&mut connection)?;
         connection
             .close()
             .map_err(|(_, error)| DatabaseError::from(error))?;

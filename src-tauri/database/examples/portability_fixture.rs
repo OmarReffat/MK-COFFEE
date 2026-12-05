@@ -1,5 +1,6 @@
 use mk_coffee_database::{
     auth::{Auth, Status},
+    tables::TableAction,
     Database,
 };
 use std::{
@@ -51,6 +52,19 @@ fn main() {
                 )?;
                 Ok(())
             }).unwrap();
+            let tables = auth
+                .table_action(TableAction::Save {
+                    id: None,
+                    number: 9,
+                    name: data.clone(),
+                })
+                .unwrap();
+            let table_id = tables.last().unwrap().id.clone();
+            auth.table_action(TableAction::SetService {
+                id: table_id,
+                out_of_service: true,
+            })
+            .unwrap();
             let manifest = auth
                 .export_backup(|source| {
                     let mut destination = OpenOptions::new()
@@ -91,6 +105,12 @@ fn main() {
                 start.elapsed().as_millis()
             );
             assert_eq!(user.display_name, data);
+            let tables = auth.table_action(TableAction::Read).unwrap();
+            assert_eq!(tables.len(), 9);
+            let table = tables.last().unwrap();
+            assert_eq!(table.number, 9);
+            assert_eq!(table.name, data);
+            assert!(table.active && table.out_of_service);
             db.transaction(|tx| {
                 let expected = (data, 250000_i64, 2550_i64, 425_i64, "2026-12-05".to_owned(), "EGP".to_owned());
                 let actual = tx.query_row(

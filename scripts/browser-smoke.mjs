@@ -44,14 +44,30 @@ try {
       const user = { id: 'fixture', username: 'tester', displayName: cashier ? 'موظف التجربة' : 'مالك التجربة' }
       const permissions = cashier ? ['pos.sell', 'tables.manage', 'products.read'] : [
         'pos.sell', 'tables.manage', 'products.read', 'inventory.read', 'purchases.read',
-        'expenses.read', 'reports.sales.read', 'settings.manage', 'backup.restore',
+        'expenses.read', 'reports.sales.read', 'settings.manage', 'backup.restore', 'tables.configure',
       ]
+      let tables = Array.from({ length: 8 }, (_, index) => ({
+        id: String(index + 1), name: 'ترابيزة ' + (index + 1), number: index + 1, active: true,
+        outOfService: false, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z',
+      }))
       Object.defineProperty(globalThis, '__TAURI_INTERNALS__', {
         value: {
           invoke: async (command, { request }) => {
             if (command === 'auth_action') {
               if (request.type === 'login') throw 'invalid_credentials'
               return { state, permissions, user }
+            }
+            if (command === 'table_action') {
+              const table = tables.find(row => row.id === request.id)
+              if (request.type === 'save') {
+                if (tables.some(row => row.id !== request.id && row.number === request.number)) throw 'duplicate_table_number'
+                if (table) Object.assign(table, { name: request.name, number: request.number })
+                else tables.push({ ...tables[0], id: String(request.number), name: request.name, number: request.number })
+              }
+              if (request.type === 'set_service') table.outOfService = request.outOfService
+              if (request.type === 'set_active') table.active = request.active
+              if (request.type === 'delete') tables = tables.filter(row => row !== table)
+              return tables.map(row => ({ ...row }))
             }
             if (command === 'admin_action' && request.type === 'read') {
               return { users: [{ ...user, active: true, roles: ['owner'] }], roles: ['owner'], inactivitySeconds: 300 }
@@ -130,22 +146,93 @@ try {
     await main.getByRole('heading', { name: 'الرئيسية' }).waitFor()
     await page.goto(origin + '/#/unknown')
     await page.waitForURL(origin + '/#/')
-    if (screenshots && width !== 320) {
-      await page.evaluate(() => document.activeElement?.blur())
-      await page.mouse.move(0, 0)
-      await page.screenshot({ path: resolve(screenshots, (width === 1440 ? 'desktop' : 'mobile') + '-light.png') })
+    await page.goto(origin + '/#/tables')
+    const tableGrid = page.locator('.table-grid')
+    const modal = page.getByRole('dialog')
+    const action = (name) => tableGrid.getByRole('button', { name: 'إجراءات الطاولة — ' + name })
+    const card = (name) => tableGrid.locator('article').filter({ has: page.getByRole('heading', { name }) })
+    async function assertTableLayout() {
+      await tableGrid.locator('li').last().waitFor()
+      assert.equal(await tableGrid.locator('li').count(), 8)
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+      assert.equal(await page.getByRole('button', { name: 'مشغولة 0' }).count(), 1)
     }
-    await page.getByRole('button', { name: 'الوضع الداكن' }).click()
-    await page.reload()
-    await main.getByRole('heading', { name: 'الرئيسية' }).waitFor()
-    assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark')
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
-    if (screenshots && width !== 320) {
+    async function capture(theme) {
+      if (!screenshots || width === 320) return
       await page.evaluate(() => document.fonts.ready.then(() => true))
       await page.evaluate(() => document.activeElement?.blur())
       await page.mouse.move(0, 0)
-      await page.screenshot({ path: resolve(screenshots, (width === 1440 ? 'desktop' : 'mobile') + '-dark.png') })
+      await page.screenshot({ path: resolve(screenshots, 'tables-' + (width === 1440 ? 'desktop' : 'mobile') + '-' + theme + '.png') })
     }
+    await assertTableLayout()
+    await capture('light')
+    await page.getByRole('button', { name: 'الوضع الداكن' }).click()
+    await page.reload()
+    assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark')
+    await assertTableLayout()
+    await capture('dark')
+
+    await action('ترابيزة 1').click()
+    await modal.waitFor()
+    await page.goBack()
+    await modal.waitFor({ state: 'hidden' })
+    assert.equal(await action('ترابيزة 1').evaluate(element => element === document.activeElement), true)
+    await action('ترابيزة 1').click()
+    await modal.getByRole('button', { name: 'إخراج من الخدمة' }).click()
+    await modal.waitFor({ state: 'hidden' })
+    await card('ترابيزة 1').getByText('خارج الخدمة').waitFor()
+    await page.getByRole('button', { name: 'خارج الخدمة 1' }).click()
+    assert.equal(await tableGrid.locator('li').count(), 1)
+
+    if (width === 1440) {
+      await page.getByRole('button', { name: 'كل الطاولات 8' }).click()
+      await page.getByRole('button', { name: 'إضافة طاولة' }).click()
+      const number = modal.getByRole('textbox', { name: 'رقم الطاولة' })
+      const tableName = modal.getByRole('textbox', { name: 'الاسم المعروض' })
+      await modal.getByRole('button', { name: 'حفظ' }).click()
+      await modal.getByText(/أدخل رقمًا صحيحًا/).waitFor()
+      await number.fill('١')
+      await tableName.fill('طاولة اختبار')
+      await modal.getByRole('button', { name: 'حفظ' }).click()
+      await modal.getByText('رقم الطاولة مستخدم بالفعل.').waitFor()
+      assert.equal(await tableName.inputValue(), 'طاولة اختبار')
+      await number.fill('٩')
+      await modal.getByRole('button', { name: 'حفظ' }).click()
+      await modal.waitFor({ state: 'hidden' })
+      await action('طاولة اختبار').click()
+      await modal.getByRole('button', { name: 'تعديل الطاولة' }).click()
+      await tableName.fill('اسم معدل')
+      await modal.getByRole('button', { name: 'حفظ' }).click()
+      await modal.waitFor({ state: 'hidden' })
+      await action('اسم معدل').click()
+      await modal.getByRole('button', { name: 'إيقاف الطاولة' }).click()
+      await modal.getByText(/ستظهر الطاولة خارج الخدمة/).waitFor()
+      await modal.getByRole('button', { name: 'إيقاف الطاولة' }).click()
+      await modal.waitFor({ state: 'hidden' })
+      await card('اسم معدل').getByText('غير نشطة').waitFor()
+      await action('اسم معدل').click()
+      await modal.getByRole('button', { name: 'إعادة تفعيل الطاولة' }).click()
+      await modal.waitFor({ state: 'hidden' })
+      await action('اسم معدل').click()
+      await modal.getByRole('button', { name: 'حذف الطاولة' }).click()
+      await modal.getByText(/سيُحذف إعداد الطاولة نهائيًا/).waitFor()
+      await modal.getByRole('button', { name: 'حذف الطاولة' }).click()
+      await modal.waitFor({ state: 'hidden' })
+      await card('اسم معدل').waitFor({ state: 'hidden' })
+    }
+
+    await page.goto(origin + '/?role=cashier#/tables')
+    await tableGrid.locator('li').last().waitFor()
+    assert.equal(await page.getByRole('button', { name: 'إضافة طاولة' }).count(), 0)
+    await action('ترابيزة 1').click()
+    assert.equal(await modal.getByRole('button', { name: 'تعديل الطاولة' }).count(), 0)
+    await modal.getByRole('button', { name: 'إخراج من الخدمة' }).click()
+    await modal.waitFor({ state: 'hidden' })
+    await page.getByRole('button', { name: 'اللغة: English' }).click()
+    await main.getByRole('heading', { name: 'Tables', exact: true }).waitFor()
+    await card('ترابيزة 1').getByText('Out of service').waitFor()
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+    await page.getByRole('button', { name: 'Language: العربية' }).click()
 
     await page.goto(origin + '/?role=cashier#/settings')
     await main.getByRole('heading', { name: 'الرئيسية' }).waitFor()
