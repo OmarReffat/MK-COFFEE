@@ -55,7 +55,7 @@ jobs:
           path: src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
       - name: Smoke-test the packaged Windows executable
-        shell: pwsh
+        shell: powershell
         run: ./scripts/windows-smoke.ps1
 
   android:
