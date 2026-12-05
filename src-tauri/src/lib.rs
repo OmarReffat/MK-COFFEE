@@ -1,5 +1,6 @@
 mod auth;
 mod backup;
+mod legacy;
 
 use std::sync::Arc;
 use tauri::Manager;
@@ -10,6 +11,7 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(backup::Selection::default())
+        .manage(legacy::Selection::default())
         .setup(|app| {
             let database = Arc::new(mk_coffee_database::Database::new(
                 app.path().app_local_data_dir()?,
@@ -27,7 +29,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             auth::auth_action,
             auth::admin_action,
-            backup::backup_action
+            backup::backup_action,
+            legacy::legacy_action
         ])
         .run(tauri::generate_context!())
         .expect("Failed to start MK COFFEE");
@@ -75,7 +78,8 @@ mod tests {
             serde_json::json!([
                 "allow-auth-action",
                 "allow-admin-action",
-                "allow-backup-action"
+                "allow-backup-action",
+                "allow-legacy-action"
             ])
         );
         assert_eq!(capability["local"], true);

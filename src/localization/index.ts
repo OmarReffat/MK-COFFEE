@@ -71,6 +71,20 @@ const ar = {
   backupTooLarge: 'يتجاوز الملف الحد المسموح.',
   backupMissingOwner: 'النسخة لا تحتوي على حساب مالك نشط صالح.',
   backupRecovery: 'تعذرت الاستعادة التلقائية. احتفظ بملفات التطبيق واتبع دليل الاسترداد.',
+  legacyImport: 'استيراد البيانات القديمة',
+  legacySelect: 'اختيار ملف JSON',
+  legacyConfirm: 'استيراد إلى منطقة المراجعة',
+  legacyExplanation: 'تُحفظ البيانات القديمة للمراجعة دون إضافتها إلى أرصدة المخزون أو التقارير.',
+  legacyDrinks: 'المشروبات',
+  legacyBeans: 'البن',
+  legacyInvoices: 'الفواتير',
+  legacyOpenTables: 'الطاولات المفتوحة',
+  legacyDuplicates: 'السجلات الموجودة',
+  legacyImported: 'السجلات المستوردة',
+  legacyInvalid: 'ملف البيانات القديمة غير صالح.',
+  legacyPrecision: 'تعذر تمثيل إحدى القيم المالية أو الكميات بدقة.',
+  legacyConflict: 'يحتوي الملف على سجلات مكررة أو متعارضة.',
+  legacyRecoveryFailed: 'تعذر حفظ نسخة الاسترداد قبل الاستيراد.',
 } as const
 
 export type MessageKey = keyof typeof ar
@@ -146,6 +160,20 @@ const en: Record<MessageKey, string> = {
   backupTooLarge: 'The backup exceeds the size limit.',
   backupMissingOwner: 'The backup has no valid active owner account.',
   backupRecovery: 'Automatic recovery failed. Preserve the application files and follow the recovery guide.',
+  legacyImport: 'Import legacy data',
+  legacySelect: 'Choose JSON file',
+  legacyConfirm: 'Import to staging',
+  legacyExplanation: 'Legacy records are staged for review before they affect inventory or reports.',
+  legacyDrinks: 'Drinks',
+  legacyBeans: 'Beans',
+  legacyInvoices: 'Invoices',
+  legacyOpenTables: 'Open tables',
+  legacyDuplicates: 'Existing records',
+  legacyImported: 'Imported records',
+  legacyInvalid: 'The legacy data file is invalid.',
+  legacyPrecision: 'An amount or quantity cannot be represented exactly.',
+  legacyConflict: 'The file contains duplicate or conflicting records.',
+  legacyRecoveryFailed: 'The recovery backup could not be saved before import.',
 }
 
 const locales = {

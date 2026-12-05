@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod backup;
+pub mod legacy;
 
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use std::{
@@ -17,6 +18,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("002_domains.sql"),
     include_str!("003_sessions.sql"),
     include_str!("004_permissions.sql"),
+    include_str!("005_legacy.sql"),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

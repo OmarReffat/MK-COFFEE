@@ -59,3 +59,7 @@ Editable permission definitions, device-specific password benchmarks, and passwo
 ## Phase 02.5 — Portable backups and restore
 
 A versioned single-snapshot .mkb container uses SHA-256 and bounded input validation. The host tests verify consistent snapshot creation, damaged and malformed input rejection, successful restore, preserved accounts, and the local recovery copy. Settings has scoped native export, inspection, history, and explicit replacement confirmation. The first-run screen can restore a backup without creating a session. Android picker behavior, portable transfer in both directions, and interrupted-restore testing on both native platforms need verification. Automatic retention is deferred.
+
+## Phase 02.6 — Explicit legacy import
+
+Settings provides owner-authorized JSON selection, counts, duplicate detection, explicit staging confirmation, and a summary. Version 5 adds import metadata and staging tables. The format follows the original drinks, beans, invoices, expenses, openTables, and optional exportDate fields. Import takes a verified local recovery backup. Valuation, stock movement, tender, and date/time assumptions remain outside this checkpoint. Historical values are retained in staging and do not affect business workflows.

@@ -60,15 +60,15 @@ struct Session {
 }
 
 #[derive(Default)]
-struct Runtime {
+pub(crate) struct Runtime {
     session: Option<Session>,
     failures: u32,
     retry_at: Option<Instant>,
 }
 
 pub struct Auth {
-    db: Arc<Database>,
-    runtime: Mutex<Runtime>,
+    pub(crate) db: Arc<Database>,
+    pub(crate) runtime: Mutex<Runtime>,
 }
 
 type Result<T> = std::result::Result<T, AuthError>;
@@ -484,7 +484,7 @@ fn session_valid(tx: &Transaction<'_>, session: &Session) -> crate::Result<bool>
                 .is_ok_and(|elapsed| elapsed < Duration::from_secs(u64::from(timeout)))))
 }
 
-fn permissions_for(tx: &Transaction<'_>, user_id: &str) -> crate::Result<Vec<String>> {
+pub(crate) fn permissions_for(tx: &Transaction<'_>, user_id: &str) -> crate::Result<Vec<String>> {
     let mut query = tx.prepare(
         "SELECT DISTINCT rp.permission FROM user_roles ur
          JOIN role_permissions rp ON rp.role_id = ur.role_id
@@ -672,7 +672,7 @@ impl Auth {
         })
     }
 
-    fn authorized<T>(
+    pub(crate) fn authorized<T>(
         &self,
         required: &[&str],
         operation: impl FnOnce(&Transaction<'_>, &str) -> crate::Result<Result<T>>,
@@ -702,7 +702,7 @@ impl Auth {
     }
 }
 
-fn audit_entity(
+pub(crate) fn audit_entity(
     tx: &Transaction<'_>,
     actor: &str,
     action: &str,
@@ -840,7 +840,7 @@ pub struct BackupHistory {
 }
 
 impl Auth {
-    fn backup_actor(
+    pub(crate) fn backup_actor(
         &self,
         runtime: &mut Runtime,
         operation: BackupOperation,

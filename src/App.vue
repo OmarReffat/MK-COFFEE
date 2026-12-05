@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import AppShell from './components/AppShell.vue'
 import { canAccess } from './auth/permissions'
 import BackupPanel from './auth/BackupPanel.vue'
+import LegacyPanel from './auth/LegacyPanel.vue'
 import AuthForm from './auth/AuthForm.vue'
 import { authTransport, nativeAuth } from './auth/transport'
 import type { Request, Status } from './auth/transport'
@@ -120,6 +121,7 @@ onUnmounted(() => {
         class="mt-5" :can-create="allowed('backup.create')" :can-restore="allowed('backup.restore')"
         @restored="request({ type: 'status' })"
       />
+      <LegacyPanel v-if="router.currentRoute.value.path === '/settings' && allowed('legacy.import')" class="mt-5" />
     </template>
   </AppShell>
   <main v-else class="app-layout grid min-h-dvh place-items-center p-4">

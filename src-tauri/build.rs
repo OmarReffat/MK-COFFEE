@@ -18,7 +18,12 @@ fn main() {
         );
     }
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
-        tauri_build::AppManifest::new().commands(&["auth_action", "admin_action", "backup_action"]),
+        tauri_build::AppManifest::new().commands(&[
+            "auth_action",
+            "admin_action",
+            "backup_action",
+            "legacy_action",
+        ]),
     ))
     .expect("Failed to configure the Tauri app");
 }
