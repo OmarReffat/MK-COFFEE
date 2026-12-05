@@ -1,0 +1,52 @@
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+
+function Wait-ForElement {
+    param(
+        [System.Windows.Automation.AutomationElement] $Root,
+        [System.Windows.Automation.Condition] $Condition,
+        [string] $Description
+    )
+
+    $deadline = (Get-Date).AddSeconds(30)
+    do {
+        $element = $Root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $Condition)
+        if ($null -ne $element) { return $element }
+        Start-Sleep -Milliseconds 250
+    } until ((Get-Date) -ge $deadline)
+    throw "Timed out waiting for $Description in the native accessibility tree"
+}
+
+$binary = Get-Item src-tauri/target/release/mk-coffee.exe
+$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility --proxy-server=http://127.0.0.1:9 --proxy-bypass-list=<-loopback> --disable-background-networking'
+$process = Start-Process -FilePath $binary.FullName -PassThru
+
+try {
+    $deadline = (Get-Date).AddSeconds(45)
+    do {
+        Start-Sleep -Milliseconds 500
+        $process.Refresh()
+        if ($process.HasExited) { throw "MK COFFEE exited during startup" }
+    } until ($process.MainWindowHandle -ne 0 -or (Get-Date) -ge $deadline)
+    if ($process.MainWindowHandle -eq 0 -or $process.MainWindowTitle -ne 'MK COFFEE') {
+        throw "MK COFFEE did not create its desktop window"
+    }
+    Write-Output 'Windows native window started'
+    $window = [System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
+    $byName = [System.Windows.Automation.AutomationElement]::NameProperty
+    $byType = [System.Windows.Automation.AutomationElement]::ControlTypeProperty
+    $home = [System.Windows.Automation.PropertyCondition]::new($byName, 'الرئيسية')
+    $inventoryName = [System.Windows.Automation.PropertyCondition]::new($byName, 'المخزون')
+    $link = [System.Windows.Automation.PropertyCondition]::new($byType, [System.Windows.Automation.ControlType]::Hyperlink)
+    $inventory = [System.Windows.Automation.AndCondition]::new($inventoryName, $link)
+    $pending = [System.Windows.Automation.PropertyCondition]::new($byName, 'هذا القسم لم يُنفّذ بعد.')
+
+    Wait-ForElement $window $home 'the Arabic home screen' | Out-Null
+    $inventoryLink = Wait-ForElement $window $inventory 'the inventory link'
+    $inventoryLink.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Wait-ForElement $window $pending 'the inventory route content' | Out-Null
+    Write-Output 'Windows WebView2 rendered and navigated with external proxy traffic blocked'
+} finally {
+    $process.Refresh()
+    if (!$process.HasExited) { Stop-Process -Id $process.Id }
+}

@@ -38,6 +38,12 @@ try {
     page.on('console', (message) => {
       if (message.type() === 'error') failures.push('Browser console error')
     })
+    if (width === 390) {
+      const cdp = await context.newCDPSession(page)
+      await cdp.send('Emulation.setSafeAreaInsetsOverride', {
+        insets: { top: 32, right: 16, bottom: 20, left: 16 },
+      })
+    }
     await page.goto(origin)
     const main = page.getByRole('main')
     const nav = page.getByRole('navigation')
@@ -49,6 +55,14 @@ try {
       return [...document.fonts].some((font) => font.family.includes('Cairo') && font.status === 'loaded')
     }), true)
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+    if (width === 390) {
+      const insets = await page.locator('.app-layout').evaluate((element) => {
+        const style = getComputedStyle(element)
+        return [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft]
+      })
+      assert.deepEqual(insets, ['32px', '16px', '20px', '16px'])
+      assert.ok((await menu.boundingBox()).y >= 32)
+    }
 
     await page.keyboard.press('Tab')
     await page.keyboard.press('Enter')

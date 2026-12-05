@@ -9,7 +9,7 @@
 
 ## Architecture and compatibility
 
-- Preserve `MK COFFEE.html` as the original legacy business reference when it is available. Keep application changes in implementation files.
+- Preserve the original legacy business reference byte-for-byte. It is tracked under the literal filename `MK%20COFFEE.html`. Keep application changes in implementation files.
 - Keep the application free of external runtime network dependencies. Build-time dependency retrieval and GitHub Actions are separate from application runtime.
 - Run without an external backend, cloud services, or SQL Server.
 - Maintain Windows and Android compatibility. When the execution environment cannot build a supported Windows or Android binary, configure GitHub Actions to build it using the project's actual toolchain.
