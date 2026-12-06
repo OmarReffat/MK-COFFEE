@@ -922,7 +922,7 @@ mod tests {
             }),
             Err(AuthError::Forbidden)
         ));
-        member.lock().unwrap();
+        member.logout().unwrap();
         member.login("cashier", &password).unwrap();
         assert!(member
             .catalog_action(CatalogAction::Read)

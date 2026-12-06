@@ -80,6 +80,31 @@ try {
         $field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($value)
     }
 
+    function OpenAccount {
+        $profileName = [System.Windows.Automation.PropertyCondition]::new($byName, 'الحساب')
+        $profile = Wait-ForElement $window $profileName 'account menu'
+        $pattern = $null
+        if ($profile.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$pattern)) {
+            $pattern.Expand()
+        } else {
+            ClickElement $profile
+        }
+    }
+
+    OpenAccount
+    ClickElement (NamedControl ([System.Windows.Automation.ControlType]::Hyperlink) 'تغيير كلمة المرور')
+    NamedControl ([System.Windows.Automation.ControlType]::Hyperlink) 'الرئيسية' | Out-Null
+    ClickElement (NamedControl ([System.Windows.Automation.ControlType]::Hyperlink) 'العودة إلى الرئيسية')
+    Wait-ForElement $window $homeCondition 'home after leaving account settings' | Out-Null
+    OpenAccount
+    ClickElement (NamedControl ([System.Windows.Automation.ControlType]::Button) 'قفل التطبيق')
+    NamedControl ([System.Windows.Automation.ControlType]::Button) 'تبديل الحساب' | Out-Null
+    $show = Wait-ForElement $window $checkboxType 'unlock password visibility control'
+    $show.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    TextField 'كلمة المرور' $syntheticPassword
+    ClickElement (NamedControl ([System.Windows.Automation.ControlType]::Button) 'فتح التطبيق')
+    Wait-ForElement $window $homeCondition 'home after unlock' | Out-Null
+
     ClickElement (NamedControl ([System.Windows.Automation.ControlType]::Hyperlink) 'المنتجات')
     ClickElement (NamedControl ([System.Windows.Automation.ControlType]::Button) 'إضافة تصنيف')
     TextField 'التصنيف' 'Synthetic drinks'

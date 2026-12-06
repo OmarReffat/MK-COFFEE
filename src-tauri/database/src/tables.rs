@@ -420,7 +420,7 @@ mod tests {
                     Err(AuthError::Forbidden)
                 );
             }
-            member.lock().unwrap();
+            member.logout().unwrap();
             assert_eq!(
                 member.table_action(TableAction::Read),
                 Err(AuthError::Locked)

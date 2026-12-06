@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import { Coffee, KeyRound, LockKeyhole, LogOut } from '@lucide/vue'
+import { Coffee, KeyRound, LockKeyhole, LogOut, Settings } from '@lucide/vue'
 import AppearanceControls from './components/AppearanceControls.vue'
-import { inject, onMounted, onUnmounted, provide, ref } from 'vue'
+import { inject, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import AppShell from './components/AppShell.vue'
 import { canAccess } from './auth/permissions'
 import BackupPanel from './auth/BackupPanel.vue'
 import LegacyPanel from './auth/LegacyPanel.vue'
 import AuthForm from './auth/AuthForm.vue'
-import { authTransport, nativeAuth } from './auth/transport'
+import { accountRequest, authTransport, nativeAuth } from './auth/transport'
 import type { Request, Status } from './auth/transport'
 import { t } from './localization'
 import type { MessageKey } from './localization'
@@ -19,7 +19,8 @@ const router = useRouter()
 const dispatch = inject(authTransport, nativeAuth)
 const status = ref<Status | null>(null)
 const processing = ref(false)
-const changing = ref(false)
+let returnTo = '/'
+const roleNames = new Map<string, MessageKey>([['owner', 'owner'], ['manager', 'manager'], ['cashier', 'cashier'], ['inventory_clerk', 'inventoryClerk']])
 const authError = ref<MessageKey | null>(null)
 const messages = new Map<unknown, MessageKey>([
   ['database_unavailable', 'databaseUnavailable'], ['invalid_profile', 'invalidProfile'],
@@ -47,13 +48,20 @@ async function request(action: Request) {
   try {
     const next = await dispatch(action)
     if (order !== sequence) return
-    status.value = next
-    if (next.state === 'authenticated' && !allowed(router.currentRoute.value.meta.permission)) {
-      await router.replace('/')
+    const before = status.value
+    if (next.state === 'screen_locked' && before?.state === 'authenticated') {
+      returnTo = router.currentRoute.value.fullPath
     }
-    if (next.state !== 'authenticated') {
-      changing.value = false
+    status.value = next
+    if (next.state === 'authenticated' && action.type === 'unlock') {
+      const target = router.resolve(returnTo)
+      returnTo = '/'
+      await router.replace(allowed(target.meta.permission) ? target.fullPath : '/')
+    } else if (next.state === 'authenticated' && !allowed(router.currentRoute.value.meta.permission)) {
+      await router.replace('/')
+    } else if (next.state !== 'authenticated') {
       errors.dismiss()
+      if (next.state !== 'screen_locked') returnTo = '/'
       if (router.currentRoute.value.path !== '/') await router.replace('/')
     }
   } catch (error) {
@@ -61,12 +69,14 @@ async function request(action: Request) {
     authError.value = messages.get(error) ?? 'databaseUnavailable'
     if (passive || action.type === 'lock' || action.type === 'logout') {
       status.value = null
-      changing.value = false
     }
   } finally {
     if (order === sequence) processing.value = false
   }
 }
+
+provide(accountRequest, { submit: request, processing, error: authError })
+watch(() => router.currentRoute.value.path, () => { if (status.value?.state === 'authenticated') authError.value = null })
 
 function activity(event: Event) {
   const now = Date.now()
@@ -106,7 +116,8 @@ onUnmounted(() => {
 <template>
   <AppShell v-if="status?.state === 'authenticated'" :display-name="status.user.displayName">
     <template #account="{ close }">
-      <button type="button" class="account-action" @click="changing = !changing; authError = null; close()"><KeyRound :size="17" aria-hidden="true" />{{ t('changePassword') }}</button>
+      <RouterLink class="account-action" to="/account/password" @click="close"><KeyRound :size="17" aria-hidden="true" />{{ t('changePassword') }}</RouterLink>
+      <RouterLink v-if="allowed('settings.manage')" class="account-action" to="/settings" @click="close"><Settings :size="17" aria-hidden="true" />{{ t('accountSettings') }}</RouterLink>
       <button type="button" class="account-action" :disabled="processing" @click="close(); request({ type: 'lock' })"><LockKeyhole :size="17" aria-hidden="true" />{{ t('lock') }}</button>
       <button type="button" class="account-action" :disabled="processing" @click="close(); request({ type: 'logout' })"><LogOut :size="17" aria-hidden="true" />{{ t('logout') }}</button>
     </template>
@@ -114,16 +125,13 @@ onUnmounted(() => {
       <p role="alert">{{ t(errorMessages[errors.current.code]) }}</p>
       <button type="button" class="ui-button px-3" @click="errors.dismiss">{{ t('dismiss') }}</button>
     </div>
-    <AuthForm v-if="changing" class="surface mx-auto max-w-lg p-4 sm:p-6" mode="change" :busy="processing" :error="authError" @submit="request" />
-    <template v-else>
-      <RouterView :key="['/pos', '/invoices'].includes(router.currentRoute.value.path) ? router.currentRoute.value.fullPath : router.currentRoute.value.path" />
+    <RouterView :key="['/pos', '/invoices'].includes(router.currentRoute.value.path) ? router.currentRoute.value.fullPath : router.currentRoute.value.path" />
       <BackupPanel
         v-if="router.currentRoute.value.path === '/settings' && (allowed('backup.create') || allowed('backup.restore'))"
         class="mt-5" :can-create="allowed('backup.create')" :can-restore="allowed('backup.restore')"
         @restored="request({ type: 'status' })"
       />
       <LegacyPanel v-if="router.currentRoute.value.path === '/settings' && allowed('legacy.import')" class="mt-5" />
-    </template>
   </AppShell>
   <main v-else class="auth-layout viewport-insets min-h-dvh">
     <section class="surface mx-auto my-auto grid w-full max-w-lg gap-4 p-4 sm:p-6">
@@ -131,7 +139,12 @@ onUnmounted(() => {
         <span class="brand-link"><span class="brand-mark"><Coffee :size="20" aria-hidden="true" /></span><b dir="ltr">MK COFFEE</b></span>
         <AppearanceControls />
       </div>
+      <div v-if="status?.state === 'screen_locked'" class="grid gap-1 rounded-lg bg-mk-bg p-3">
+        <strong><bdi>{{ status.user.displayName }}</bdi></strong>
+        <small>{{ status.roles.map(role => t(roleNames.get(role) ?? 'roles')).join(' · ') }}</small>
+      </div>
       <AuthForm v-if="status" :key="status.state" :mode="status.state" :busy="processing" :error="authError" @submit="request" />
+      <button v-if="status?.state === 'screen_locked'" type="button" class="ui-button px-3" :disabled="processing" @click="request({ type: 'logout' })">{{ t('switchAccount') }}</button>
       <details v-if="status?.state === 'setup'">
         <summary class="min-h-11 cursor-pointer rounded-lg border border-mk-line px-3 py-2 font-bold">{{ t('backups') }}</summary>
         <BackupPanel class="mt-2" :can-create="false" :can-restore="true" @restored="request({ type: 'status' })" />

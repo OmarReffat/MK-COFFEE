@@ -1,6 +1,7 @@
 import { ref } from 'vue'
 
 const ar = {
+  unlock: 'فتح التطبيق', switchAccount: 'تبديل الحساب', accountSettings: 'إعدادات الحساب',
   openOrders: "الطلبات المفتوحة",
   invoiceHistory: "الفواتير",
   catalogCategories: "التصنيفات",
@@ -196,6 +197,7 @@ const ar = {
 export type MessageKey = keyof typeof ar
 
 const en: Record<MessageKey, string> = {
+  unlock: 'Unlock application', switchAccount: 'Switch account', accountSettings: 'Account settings',
   openOrders: "Open orders",
   invoiceHistory: "Invoices",
   catalogCategories: "Categories",

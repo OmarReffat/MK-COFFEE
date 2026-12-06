@@ -20,6 +20,9 @@ pub enum Request {
     Activity,
     Lock,
     Logout,
+    Unlock {
+        password: Secret,
+    },
     Setup {
         name: String,
         username: String,
@@ -47,7 +50,9 @@ pub async fn auth_action(
     let result = tauri::async_runtime::spawn_blocking(move || match request {
         Request::Status => auth.status(false),
         Request::Activity => auth.status(true),
-        Request::Lock | Request::Logout => auth.lock(),
+        Request::Lock => auth.lock(),
+        Request::Logout => auth.logout(),
+        Request::Unlock { password } => auth.unlock(&password.0),
         Request::Setup {
             name,
             username,
@@ -63,7 +68,10 @@ pub async fn auth_action(
     })
     .await
     .map_err(|_| AuthError::DatabaseUnavailable)?;
-    if matches!(result, Ok(Status::Locked | Status::Setup)) {
+    if matches!(
+        result,
+        Ok(Status::Locked | Status::Setup | Status::ScreenLocked { .. })
+    ) {
         app.state::<crate::backup::Selection>().clear();
         app.state::<crate::legacy::Selection>().clear();
     }

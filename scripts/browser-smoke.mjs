@@ -39,7 +39,7 @@ try {
     const page = await context.newPage()
     await page.addInitScript(() => {
       const parameters = new URL(globalThis.location.href).searchParams
-      const state = parameters.get('auth') ?? 'authenticated'
+      let state = parameters.get('auth') ?? 'authenticated'
       const cashier = parameters.get('role') === 'cashier'
       const user = { id: 'fixture', username: 'tester', displayName: cashier ? 'موظف التجربة' : 'مالك التجربة' }
       const permissions = cashier ? ['pos.sell', 'tables.manage', 'products.read', 'invoices.read'] : [
@@ -63,6 +63,13 @@ try {
           invoke: async (command, { request }) => {
             if (command === 'auth_action') {
               if (request.type === 'login') throw 'invalid_credentials'
+              if (request.type === 'lock') state = 'screen_locked'
+              if (request.type === 'unlock') {
+                if (request.password !== 'synthetic-unlock') throw 'invalid_credentials'
+                state = 'authenticated'
+              }
+              if (request.type === 'logout') state = 'locked'
+              if (state === 'screen_locked') return { state, user, roles: ['owner'] }
               return { state, permissions, user }
             }
             if (command === 'catalog_action') return { categories, products }
@@ -290,6 +297,27 @@ try {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
     await page.getByRole('button', { name: 'Language: العربية' }).click()
     await page.getByRole('button', { name: 'الوضع الفاتح' }).click()
+    if (width === 1440) {
+      await page.goto(origin + '/#/')
+      await page.locator('.profile summary').click()
+      await page.getByRole('link', { name: 'تغيير كلمة المرور' }).click()
+      await main.getByRole('heading', { name: 'تغيير كلمة المرور' }).waitFor()
+      await main.getByRole('link', { name: 'العودة إلى الرئيسية' }).click()
+      await main.getByRole('heading', { name: 'الرئيسية' }).waitFor()
+      await page.goto(origin + '/#/inventory')
+      await page.locator('.profile summary').click()
+      await page.getByRole('button', { name: 'قفل التطبيق' }).click()
+      await main.getByRole('heading', { name: 'فتح التطبيق' }).waitFor()
+      assert.equal(await page.locator('#app-navigation').count(), 0)
+      const password = main.locator('input[name=password]')
+      await password.fill('wrong')
+      await main.getByRole('button', { name: 'فتح التطبيق' }).click()
+      await main.getByRole('alert').waitFor()
+      await password.fill('synthetic-unlock')
+      await main.getByRole('button', { name: 'فتح التطبيق' }).click()
+      await main.getByRole('heading', { name: 'المخزون' }).waitFor()
+    }
+
     await page.goto(origin + '/#/pos')
     const coffee = main.getByRole('button', { name: /قهوة التجربة/ })
     await coffee.click()

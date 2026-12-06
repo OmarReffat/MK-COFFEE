@@ -9,6 +9,7 @@ import PosView from '../views/PosView.vue'
 import CatalogView from '../views/CatalogView.vue'
 import OrdersView from '../views/OrdersView.vue'
 import InvoicesView from '../views/InvoicesView.vue'
+import ChangePasswordView from '../views/ChangePasswordView.vue'
 import TablesView from '../views/TablesView.vue'
 
 declare module 'vue-router' {
@@ -29,6 +30,7 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
     history,
     routes: [
       { path: home.path, component: HomeView, meta: { title: home.title } },
+      { path: '/account/password', component: ChangePasswordView, meta: { title: 'changePassword' } },
       ...sections.map((section) => ({
         path: section.path,
         component: workspaces.get(section.path) ?? SectionView,

@@ -5,7 +5,7 @@ import type { MessageKey } from '../localization'
 import type { Request } from './transport'
 
 const props = defineProps<{
-  mode: 'setup' | 'locked' | 'change'
+  mode: 'setup' | 'locked' | 'screen_locked' | 'change'
   busy: boolean
   error: MessageKey | null
 }>()
@@ -26,6 +26,8 @@ function submit() {
     emit('submit', { type: 'setup', name: name.value, username: username.value, password: password.value, confirmation: confirmation.value })
   } else if (props.mode === 'change') {
     emit('submit', { type: 'change_password', current: current.value, password: password.value, confirmation: confirmation.value })
+  } else if (props.mode === 'screen_locked') {
+    emit('submit', { type: 'unlock', password: password.value })
   } else {
     emit('submit', { type: 'login', username: username.value, password: password.value })
   }
@@ -37,14 +39,14 @@ function submit() {
 
 <template>
   <form ref="form" class="grid gap-4" :aria-busy="busy" @submit.prevent="submit">
-    <h1 class="text-2xl font-black">{{ t(mode === 'setup' ? 'ownerSetup' : mode === 'change' ? 'changePassword' : 'login') }}</h1>
+    <h1 class="text-2xl font-black">{{ t(mode === 'setup' ? 'ownerSetup' : mode === 'change' ? 'changePassword' : mode === 'screen_locked' ? 'unlock' : 'login') }}</h1>
     <p v-if="error" role="alert" class="rounded-lg bg-mk-bg p-3 text-mk-red">{{ t(error) }}</p>
     <fieldset :disabled="busy" class="grid gap-4">
       <label v-if="mode === 'setup'" class="grid gap-1 font-bold">
         {{ t('displayName') }}
         <input v-model="name" name="displayName" required maxlength="120" autocomplete="name" class="min-h-11 rounded-lg px-3" />
       </label>
-      <label v-if="mode !== 'change'" class="grid gap-1 font-bold">
+      <label v-if="mode === 'setup' || mode === 'locked'" class="grid gap-1 font-bold">
         {{ t('username') }}
         <input v-model="username" name="username" required maxlength="64" dir="ltr" autocomplete="username" autocapitalize="none" spellcheck="false" class="min-h-11 rounded-lg px-3" />
         <span v-if="mode === 'setup'" class="text-sm font-normal text-mk-muted">{{ t('usernameGuidance') }}</span>
@@ -55,10 +57,10 @@ function submit() {
       </label>
       <label class="grid gap-1 font-bold">
         {{ t('password') }}
-        <input v-model="password" name="password" :type="visible ? 'text' : 'password'" required maxlength="256" :autocomplete="mode === 'locked' ? 'current-password' : 'new-password'" class="min-h-11 rounded-lg px-3" />
-        <span v-if="mode !== 'locked'" class="text-sm font-normal text-mk-muted">{{ t('passwordGuidance') }}</span>
+        <input v-model="password" name="password" :type="visible ? 'text' : 'password'" required maxlength="256" :autocomplete="mode === 'locked' || mode === 'screen_locked' ? 'current-password' : 'new-password'" class="min-h-11 rounded-lg px-3" />
+        <span v-if="mode === 'setup' || mode === 'change'" class="text-sm font-normal text-mk-muted">{{ t('passwordGuidance') }}</span>
       </label>
-      <label v-if="mode !== 'locked'" class="grid gap-1 font-bold">
+      <label v-if="mode === 'setup' || mode === 'change'" class="grid gap-1 font-bold">
         {{ t('confirmation') }}
         <input v-model="confirmation" name="confirmation" :type="visible ? 'text' : 'password'" required maxlength="256" autocomplete="new-password" class="min-h-11 rounded-lg px-3" />
       </label>
@@ -67,7 +69,7 @@ function submit() {
         {{ t('showPassword') }}
       </label>
       <button type="submit" class="ui-primary px-4">
-        {{ t(busy ? 'working' : mode === 'setup' ? 'ownerSetup' : mode === 'change' ? 'changePassword' : 'login') }}
+        {{ t(busy ? 'working' : mode === 'setup' ? 'ownerSetup' : mode === 'change' ? 'changePassword' : mode === 'screen_locked' ? 'unlock' : 'login') }}
       </button>
     </fieldset>
   </form>

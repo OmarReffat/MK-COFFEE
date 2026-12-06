@@ -67,7 +67,12 @@ function changeLine(productId: string, quantity: number) {
     type: 'line', id: current.value?.id ?? draftId, tableId: activeTable.value,
     revision: current.value?.revision ?? 0, productId, quantity,
   }
-  void run(() => posAction<Order>(request), order => { current.value = order })
+  void run(() => posAction<Order>(request), order => {
+    current.value = order
+    if (!order.tableId && !requestedOrder) {
+      void router.replace({ path: '/pos', query: { order: order.id } })
+    }
+  })
 }
 
 async function commitNote(order: Order) {
