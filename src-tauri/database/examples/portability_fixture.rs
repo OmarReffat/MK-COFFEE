@@ -2,7 +2,8 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use mk_coffee_database::{
     auth::{Auth, Status},
     catalog::{CatalogAction, ImageEdit},
-    pos::{Method, PosAction, PosResponse},
+    pos::{InvoiceAdminAction, Method, PosAction, PosResponse},
+    stock::{ProductType, StockAction, StockConfig, StockResponse},
     tables::TableAction,
     Database,
 };
@@ -30,7 +31,7 @@ fn picture() -> String {
     )
 }
 
-fn seed_sales(auth: &Auth, table_id: String, name: &str) {
+fn seed_sales(auth: &Auth, table_id: String, name: &str, password: &str) {
     let category = auth
         .catalog_action(CatalogAction::SaveCategory {
             id: None,
@@ -45,7 +46,7 @@ fn seed_sales(auth: &Auth, table_id: String, name: &str) {
             id: None,
             name: name.into(),
             translated_name: None,
-            category_id: category.id,
+            category_id: category.id.clone(),
             price_minor: 5000,
             cost_minor: Some(2500),
             active: true,
@@ -75,12 +76,79 @@ fn seed_sales(auth: &Auth, table_id: String, name: &str) {
         received_minor: Some(12000),
     })
     .unwrap();
+    let beans = auth
+        .catalog_action(CatalogAction::SaveProduct {
+            id: None,
+            name: "ZZ fixture beans".into(),
+            translated_name: None,
+            category_id: category.id,
+            price_minor: 80000,
+            cost_minor: Some(30000),
+            active: true,
+            image: ImageEdit::Replace { data: picture() },
+            stock: Some(StockConfig {
+                product_type: ProductType::Weight,
+                opening: 2000,
+                minimum: 250,
+                measure_label: String::new(),
+            }),
+        })
+        .unwrap()
+        .products
+        .into_iter()
+        .find(|p| p.name == "ZZ fixture beans")
+        .unwrap();
+    let reversed = Uuid::new_v4().to_string();
     auth.pos_action(PosAction::Line {
-        id: Uuid::new_v4().to_string(),
-        table_id: Some(table_id),
+        id: reversed.clone(),
+        table_id: None,
+        revision: 0,
+        product_id: beans.id.clone(),
+        quantity: 125,
+    })
+    .unwrap();
+    auth.pos_action(PosAction::Checkout {
+        id: reversed,
+        revision: 1,
+        method: Method::Electronic,
+        received_minor: None,
+    })
+    .unwrap();
+    auth.invoice_admin(
+        InvoiceAdminAction::Reverse {
+            number: 2,
+            delete: false,
+            reason: "Synthetic cancellation".into(),
+            restore_stock: false,
+        },
+        Some(password),
+    )
+    .unwrap();
+    auth.invoice_admin(
+        InvoiceAdminAction::Reverse {
+            number: 2,
+            delete: true,
+            reason: "Synthetic deletion".into(),
+            restore_stock: true,
+        },
+        Some(password),
+    )
+    .unwrap();
+    let open = Uuid::new_v4().to_string();
+    auth.pos_action(PosAction::Line {
+        id: open.clone(),
+        table_id: Some(table_id.clone()),
         revision: 0,
         product_id: product.id,
         quantity: 3,
+    })
+    .unwrap();
+    auth.pos_action(PosAction::Line {
+        id: open,
+        table_id: Some(table_id),
+        revision: 1,
+        product_id: beans.id,
+        quantity: 250,
     })
     .unwrap();
 }
@@ -134,7 +202,7 @@ fn main() {
                 out_of_service: true,
             })
             .unwrap();
-            seed_sales(&auth, tables[0].id.clone(), &data);
+            seed_sales(&auth, tables[0].id.clone(), &data, &credential);
             let manifest = auth
                 .export_backup(|source| {
                     let mut destination = OpenOptions::new()
@@ -181,7 +249,7 @@ fn main() {
             assert_eq!(table.number, 9);
             assert_eq!(table.name, data);
             assert!(table.active && table.out_of_service);
-            assert_eq!(tables[0].order_total_minor, Some(15000));
+            assert_eq!(tables[0].order_total_minor, Some(35000));
             assert_eq!(
                 auth.catalog_action(CatalogAction::Read).unwrap().products[0].image,
                 Some(picture())
@@ -214,7 +282,23 @@ fn main() {
             else {
                 panic!("next invoice")
             };
-            assert_eq!(second.summary.number, 2);
+            assert_eq!(second.summary.number, 3);
+            let StockResponse::Balances(balances) = auth.stock_action(StockAction::Read).unwrap()
+            else {
+                panic!("inventory")
+            };
+            assert_eq!(
+                (
+                    balances[0].on_hand,
+                    balances[0].reserved,
+                    balances[0].available
+                ),
+                (1750, 0, 1750)
+            );
+            assert!(auth
+                .invoice_admin(InvoiceAdminAction::DeletedInvoice { number: 2 }, None)
+                .is_ok());
+            assert_eq!(auth.net_sales().unwrap(), 45000);
             db.transaction(|tx| {
                 let expected = (data, 250000_i64, 2550_i64, 425_i64, "2026-12-05".to_owned(), "EGP".to_owned());
                 let actual = tx.query_row(

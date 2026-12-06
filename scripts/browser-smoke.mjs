@@ -44,7 +44,7 @@ try {
       const user = { id: 'fixture', username: 'tester', displayName: cashier ? 'موظف التجربة' : 'مالك التجربة' }
       const permissions = cashier ? ['pos.sell', 'tables.manage', 'products.read', 'invoices.read'] : [
         'pos.sell', 'tables.manage', 'products.read', 'inventory.read', 'purchases.read',
-        'expenses.read', 'reports.sales.read', 'settings.manage', 'backup.restore', 'tables.configure', 'invoices.read', 'pos.discount', 'pos.cancel', 'products.manage',
+        'expenses.read', 'reports.sales.read', 'settings.manage', 'backup.restore', 'tables.configure', 'invoices.read', 'pos.discount', 'pos.cancel', 'products.manage', 'inventory.adjust', 'demo.manage', 'invoices.admin',
       ]
       let tables = Array.from({ length: 8 }, (_, index) => ({
         id: String(index + 1), name: 'ترابيزة ' + (index + 1), number: index + 1, active: true,
@@ -54,6 +54,8 @@ try {
         { id: 'fixture-coffee', name: 'قهوة التجربة', translatedName: 'Synthetic coffee', priceMinor: 5000 },
         { id: 'fixture-tea', name: 'شاي التجربة', translatedName: 'Synthetic tea', priceMinor: 3500 },
       ].map(entry => ({ ...entry, categoryId: 'synthetic', active: true, image: null }))
+      const fixtureBeans = { productId: 'fixture-beans', name: 'بن التجربة', productType: 'weight', onHand: 2000, reserved: 250, available: 1750, minimum: 250, measureLabel: '' }
+      products.push({id: 'fixture-beans', name: 'بن التجربة', translatedName: 'Synthetic beans', priceMinor: 80000, categoryId: 'synthetic', active: true, image: null, productType: 'weight', stock: fixtureBeans})
       const categories = [{ id: 'synthetic', name: 'مشروبات التجربة', active: true }]
       const issuedAt = '2026-01-01T00:00:00Z'
       let order = null
@@ -72,7 +74,18 @@ try {
               if (state === 'screen_locked') return { state, user, roles: ['owner'] }
               return { state, permissions, user }
             }
-            if (command === 'stock_action') return []
+            if (command === 'demo_status') return false
+            if (command === 'net_sales') return invoice?.totalMinor ?? 0
+            if (command === 'stock_action') return request.type === 'movements'
+              ? [{id:'opening-fixture',kind:'opening',quantity:2000,previous:0,resulting:2000,actor:user.displayName,reason:'opening',recordedAt:issuedAt}]
+              : [fixtureBeans]
+            if (command === 'invoice_admin_action') {
+              if (request.type === 'preview') return { financialReversalMinor: invoice.totalMinor, items: [{ name: 'بن التجربة', quantity: 250, measure: 'gram' }] }
+              if (request.type === 'deleted_invoice') return invoice
+              if (request.type === 'deleted_history') return [invoice]
+              invoice = { ...invoice, status: request.delete ? 'deleted' : 'cancelled' }
+              return invoice
+            }
             if (command === 'catalog_action') return { categories, products }
             if (command === 'print_receipt') throw 'print_unavailable'
             if (command === 'pos_action') {
@@ -341,6 +354,13 @@ try {
       await page.screenshot({ path: resolve(screenshots, scene + '-' + (width === 1440 ? 'desktop' : 'mobile') + '.png'), animations: 'disabled' })
     }
     await posScreenshot('pos-cream')
+    await main.getByRole('button', { name: /بن التجربة/ }).click()
+    const weightDialog = page.getByRole('dialog', { name: /اختيار الوزن/ })
+    await weightDialog.getByRole('button', { name: '250 جم' }).click()
+    await weightDialog.getByRole('combobox').selectOption({ label: 'كجم' })
+    await weightDialog.getByRole('textbox').fill('٠٫٢٥٠')
+    await posScreenshot('weight-selector')
+    await weightDialog.getByRole('button', { name: 'إغلاق' }).click()
     await page.getByRole('button', { name: 'الوضع الداكن' }).click()
     await posScreenshot('pos-espresso')
     await main.getByRole('button', { name: 'إتمام الدفع' }).click()
@@ -372,11 +392,36 @@ try {
     }
     await main.getByRole('button', { name: 'Print or save PDF' }).click()
     await main.getByText(/Could not open printing/).waitFor()
+    await main.getByRole('button', { name: 'Cancel invoice' }).click()
+    const administrative = page.getByRole('dialog', { name: 'Cancel invoice' })
+    await administrative.getByText('Net sales reduction', { exact: false }).waitFor()
+    await posScreenshot('invoice-cancellation')
+    await administrative.getByRole('button', { name: 'Dismiss' }).click()
+    await main.getByRole('button', { name: 'Delete invoice' }).click()
+    await page.getByRole('dialog', { name: 'Delete invoice' }).waitFor()
+    await posScreenshot('invoice-deletion')
+    await page.getByRole('dialog', { name: 'Delete invoice' }).getByRole('button', { name: 'Dismiss' }).click()
     assert.equal(await receipt.isVisible(), true)
-    await main.getByRole('link', { name: 'Invoices' }).click()
+    await main.getByRole('link', { name: 'Invoices', exact: true }).click()
     await main.getByRole('link', { name: /#1/ }).waitFor()
     await page.getByRole('button', { name: 'Language: العربية' }).click()
     await page.getByRole('button', { name: 'الوضع الفاتح' }).click()
+    await page.goto(origin + '/#/beans')
+    await main.getByRole('heading', { name: 'البن', exact: true }).waitFor()
+    await main.getByRole('heading', { name: 'بن التجربة' }).waitFor()
+    await posScreenshot('beans-catalog')
+    await main.getByRole('link', { name: 'حركات المخزون' }).click()
+    await main.getByText(/رصيد افتتاحي/).waitFor()
+    await posScreenshot('stock-movements')
+    await page.goto(origin + '/#/products')
+    await main.getByRole('heading', { name: 'بن التجربة' }).waitFor()
+    await posScreenshot('product-management')
+    await page.goto(origin + '/#/settings')
+    await main.getByRole('button', { name: 'تحميل البيانات التجريبية' }).click()
+    const demoDialog = page.getByRole('dialog', { name: 'إدارة البيانات التجريبية' })
+    await demoDialog.waitFor()
+    await posScreenshot('demo-management')
+    await demoDialog.getByRole('button', { name: 'إغلاق' }).click()
     if (width === 1440) {
       await page.goto(origin + '/#/settings')
       await page.getByRole('button', { name: 'مستخدم جديد' }).click()

@@ -1,6 +1,7 @@
 pub mod auth;
 pub mod backup;
 pub mod catalog;
+pub mod demo;
 pub mod legacy;
 pub mod pos;
 pub mod stock;
@@ -26,6 +27,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("006_tables.sql"),
     include_str!("007_pos.sql"),
     include_str!("008_stock.sql"),
+    include_str!("009_invoice_admin.sql"),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,6 +62,7 @@ pub struct Database {
     path: PathBuf,
     connection: Mutex<Option<Connection>>,
     process_lock: Mutex<Option<File>>,
+    _temporary: Option<tempfile::TempDir>,
 }
 
 impl Database {
@@ -68,7 +71,14 @@ impl Database {
             path: data_dir.join("mkcoffee.db"),
             connection: Mutex::new(None),
             process_lock: Mutex::new(None),
+            _temporary: None,
         }
+    }
+
+    pub fn temporary(directory: tempfile::TempDir) -> Self {
+        let mut db = Self::new(directory.path().to_owned());
+        db._temporary = Some(directory);
+        db
     }
 
     pub fn initialize(&self) -> Result<()> {

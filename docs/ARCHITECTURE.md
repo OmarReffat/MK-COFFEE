@@ -41,3 +41,17 @@ Invoice numbers increment from the highest retained POS invoice number in that d
 The cashier uses `pos.sell` and `invoices.read` for sales and receipt history. Catalog changes use `products.manage`. Owners and managers receive `pos.discount` and `pos.cancel`. The native command boundary verifies the grants and current session. The inventory clerk has catalog read access and no sales or invoice grant by default.
 
 Windows invokes WebView2's print dialog. Android passes the offline receipt WebView to Android PrintManager. Driver or print service availability controls the printer list and available paper sizes. PDF is available through the system print destination when provided. The app offers 58 mm and 80 mm layouts and has no direct thermal printer connection. Closing the dialog leaves the completed sale intact.
+
+## Direct stock and weighed sales
+
+Tracked products use the existing inventory entities and ledger. Physical balances and movement quantities are integers in the item's base unit, either a count or grams. Open order lines provide persisted reservations, and available stock equals physical stock minus reservations. SQLite serializes requests so an overselling attempt rolls back the order change. Checkout adds stock deductions to the same transaction as payment, invoice creation and order completion. Weight pricing multiplies grams by minor units per kilogram and rounds half up when dividing by 1000. Product and price snapshots continue to drive historical receipts.
+
+Stock additions and absolute balance adjustments require `inventory.adjust` and a reason. Quantity already reserved by an open order limits downward adjustments. Products with stock or linked history cannot be converted unsafely. Recipe and ingredient stock remains manual.
+
+## Invoice administration
+
+The native boundary requires both `invoices.admin` and actual Owner role membership. Each destructive operation requires the current Owner password and a reason. Cancel and soft delete both retain issued numbers, original invoice snapshots and payments. Net sales include only paid invoices. The first reversal records the financial effect, and later deletion of a cancelled invoice records zero additional financial reversal. Stock returns reference and restore an actual original sale deduction at most once. No electronic payment refund is performed.
+
+## Demo profile
+
+A demo profile uses a temporary SQLite directory and its own native authenticated session. The Owner password gates entry and removal. The application launches into production by default. Closing the demo releases its database only after any in-flight references are dropped. Production backup and staged import commands reject demo sessions. An abrupt process termination can leave a temporary demo directory containing example data, which the app does not reopen on startup.

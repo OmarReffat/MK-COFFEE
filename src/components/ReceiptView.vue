@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../localization'
-import { money, productName, timestamp } from '../pos/transport'
+import { invoiceStatusMessage, money, productName, timestamp } from '../pos/transport'
 import type { Invoice } from '../pos/transport'
 
 defineProps<{ invoice: Invoice; width: '58' | '80' }>()
@@ -12,6 +12,7 @@ defineProps<{ invoice: Invoice; width: '58' | '80' }>()
       <h2 dir="ltr">MK COFFEE</h2>
       <p>{{ t('invoiceNumber') }} <bdi>#{{ invoice.number }}</bdi></p>
       <p>{{ timestamp(invoice.issuedAt) }}</p>
+      <strong v-if="invoice.status && invoice.status !== 'paid'">{{ t(invoiceStatusMessage(invoice.status)) }}</strong>
       <p>{{ t('invoiceCashier') }} · <bdi>{{ invoice.cashierName }}</bdi></p>
       <p v-if="invoice.tableNumber"><bdi>#{{ invoice.tableNumber }}</bdi> · <bdi>{{ invoice.tableName }}</bdi></p>
       <p v-else>{{ t('takeaway') }}</p>

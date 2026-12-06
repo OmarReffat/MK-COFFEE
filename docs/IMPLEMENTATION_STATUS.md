@@ -105,3 +105,11 @@ Change Password is an authenticated route within the shared shell. Its dashboard
 ### Checkpoints 03–06 — Shared stock and weighed sales
 
 Schema 8 extends products and the existing inventory ledger. Existing products migrate to Regular. Stock-tracked and weighed products share an inventory record. The reserved quantity is derived from persisted open order lines. Checkout records physical movements in the same transaction as payment. The Beans view uses the catalog and stock history. The cashier may select a preset weight or enter grams or kilograms. Rust prices the total line from its snapshot per-kilogram price and rounds half up to a piastre.
+
+### Checkpoint 07 — Paid invoice administration
+
+Schema 9 records paid, cancelled and deleted invoice states and creates an append-only administration record for each cancellation or deletion. The Owner must verify their password and submit a reason. A return links to actual original stock deductions, with one restoration reference per deduction. The existing invoice number, item snapshots and payment survive. Normal history hides deleted invoices and net sales include only paid invoices. Owners can inspect deleted receipts, which cannot be printed through the receipt action.
+
+### Checkpoint 08 — Isolated demo mode
+
+The Settings action requires the Owner password and creates an isolated temporary SQLite database. It seeds 50 products, five open orders, 50 issued invoices, and stock and administration events through the same native sales commands. Demo actions never act on the production connection. Backup, restore and legacy import operate only in the production profile. Repeated entry into an active demo does not reseed data. Removal drops the demo database and returns to production sign-in.

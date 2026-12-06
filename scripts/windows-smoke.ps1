@@ -1,5 +1,5 @@
 ﻿$ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
 
 function Wait-ForElement {
     param(
@@ -91,52 +91,145 @@ try {
         }
     }
 
+    function TapButton([string]$name) {
+        ClickElement (NamedControl ([System.Windows.Automation.ControlType]::Button) $name)
+    }
+    function TapLink([string]$name) {
+        ClickElement (NamedControl ([System.Windows.Automation.ControlType]::Hyperlink) $name)
+    }
+    function Toggle([string]$name) {
+        $control = NamedControl ([System.Windows.Automation.ControlType]::CheckBox) $name
+        $control.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    }
+    function CaptureWindow([string]$name) {
+        if (-not $env:MK_NATIVE_SCREENSHOT_DIR) { return }
+        [void](New-Item -ItemType Directory -Force $env:MK_NATIVE_SCREENSHOT_DIR)
+        $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+        $bitmap = [System.Drawing.Bitmap]::new($screen.Width, $screen.Height)
+        $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+        try {
+            $graphics.CopyFromScreen($screen.X, $screen.Y, 0, 0, $screen.Size)
+            $bitmap.Save((Join-Path $env:MK_NATIVE_SCREENSHOT_DIR "$name.png"))
+        } finally {
+            $graphics.Dispose()
+            $bitmap.Dispose()
+        }
+    }
+    function ProductTile([string]$name) {
+        $deadline = (Get-Date).AddSeconds(30)
+        do {
+            $buttons = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $buttonType)
+            foreach ($button in $buttons) {
+                if ($button.Current.IsEnabled -and $button.Current.Name -like "$name*") { return $button }
+            }
+            Start-Sleep -Milliseconds 250
+        } until ((Get-Date) -ge $deadline)
+        throw "The packaged POS did not load $name"
+    }
+    function AddProduct([string]$name, [string]$price, [int]$kind, [string]$quantity) {
+        TapButton 'إضافة منتج'
+        TextField 'اسم المنتج' $name
+        TextField 'سعر البيع' $price
+        if ($kind -gt 0) {
+            $type = NamedControl ([System.Windows.Automation.ControlType]::ComboBox) 'نوع المنتج'
+            $type.SetFocus()
+            [System.Windows.Forms.SendKeys]::SendWait(('{HOME}' + ('{DOWN}' * $kind)))
+            TextField 'رصيد افتتاحي' $quantity
+        }
+        TapButton 'حفظ'
+        $resultName = [System.Windows.Automation.PropertyCondition]::new($byName, $name)
+        Wait-ForElement $window $resultName "saved $name" | Out-Null
+    }
+
     OpenAccount
-    ClickElement (NamedControl ([System.Windows.Automation.ControlType]::Hyperlink) 'تغيير كلمة المرور')
-    NamedControl ([System.Windows.Automation.ControlType]::Hyperlink) 'الرئيسية' | Out-Null
-    ClickElement (NamedControl ([System.Windows.Automation.ControlType]::Hyperlink) 'العودة إلى الرئيسية')
+    TapLink 'إعدادات الحساب'
+    TapLink 'الرئيسية'
     Wait-ForElement $window $homeCondition 'home after leaving account settings' | Out-Null
     OpenAccount
-    ClickElement (NamedControl ([System.Windows.Automation.ControlType]::Button) 'قفل التطبيق')
-    NamedControl ([System.Windows.Automation.ControlType]::Button) 'تبديل الحساب' | Out-Null
-    $show = Wait-ForElement $window $checkboxType 'unlock password visibility control'
-    $show.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
-    TextField 'كلمة المرور' $syntheticPassword
-    ClickElement (NamedControl ([System.Windows.Automation.ControlType]::Button) 'فتح التطبيق')
-    Wait-ForElement $window $homeCondition 'home after unlock' | Out-Null
+    TapLink 'تغيير كلمة المرور'
+    NamedControl ([System.Windows.Automation.ControlType]::Hyperlink) 'الرئيسية' | Out-Null
+    TapLink 'العودة إلى الرئيسية'
 
-    ClickElement (NamedControl ([System.Windows.Automation.ControlType]::Hyperlink) 'المنتجات')
-    ClickElement (NamedControl ([System.Windows.Automation.ControlType]::Button) 'إضافة تصنيف')
+    TapLink 'المنتجات'
+    TapButton 'إضافة تصنيف'
     TextField 'التصنيف' 'Synthetic drinks'
-    ClickElement (NamedControl ([System.Windows.Automation.ControlType]::Button) 'حفظ')
+    TapButton 'حفظ'
     NamedControl ([System.Windows.Automation.ControlType]::Button) 'Synthetic drinks' | Out-Null
+    AddProduct 'Synthetic coffee' '50' 0 ''
+    AddProduct 'Synthetic bottles' '25' 1 '10'
+    AddProduct 'Synthetic beans' '800' 2 '2000'
+    CaptureWindow 'windows-catalog'
+    TapLink 'الطاولات'
+    TapLink 'ترابيزة 1'
+    ClickElement (ProductTile 'Synthetic coffee')
+    ClickElement (ProductTile 'Synthetic bottles')
+    ClickElement (ProductTile 'Synthetic bottles')
+    ClickElement (ProductTile 'Synthetic beans')
+    TapButton '250 جم'
+    CaptureWindow 'windows-weight'
+    TapButton 'إضافة إلى الطلب'
+    TapButton 'حفظ الطلب'
+    Wait-ForElement $window $firstTable 'the occupied table' | Out-Null
+    TapLink 'المخزون'
+    $tracked = [System.Windows.Automation.PropertyCondition]::new($byName, 'Synthetic bottles')
+    Wait-ForElement $window $tracked 'reserved inventory' | Out-Null
+    CaptureWindow 'windows-reservation'
+    TapLink 'الطاولات'
+    TapLink 'ترابيزة 1'
+    NamedControl ([System.Windows.Automation.ControlType]::Button) 'إتمام الدفع' | Out-Null
 
-    ClickElement (NamedControl ([System.Windows.Automation.ControlType]::Button) 'إضافة منتج')
-    TextField 'اسم المنتج' 'Synthetic coffee'
-    TextField 'سعر البيع' '50'
-    ClickElement (NamedControl ([System.Windows.Automation.ControlType]::Button) 'حفظ')
-    NamedControl ([System.Windows.Automation.ControlType]::Button) 'تعديل' | Out-Null
+    OpenAccount
+    TapButton 'قفل التطبيق'
+    NamedControl ([System.Windows.Automation.ControlType]::Button) 'تبديل الحساب' | Out-Null
+    Toggle 'إظهار كلمات المرور'
+    TextField 'كلمة المرور' $syntheticPassword
+    TapButton 'فتح التطبيق'
+    NamedControl ([System.Windows.Automation.ControlType]::Button) 'إتمام الدفع' | Out-Null
 
-    ClickElement (NamedControl ([System.Windows.Automation.ControlType]::Hyperlink) 'نقطة البيع')
-    $deadline = (Get-Date).AddSeconds(30)
-    $tile = $null
+    Stop-Process -Id $process.Id
+    $process.WaitForExit()
+    $process = Start-Process -FilePath $binary.FullName -PassThru
+    $deadline = (Get-Date).AddSeconds(45)
     do {
-        $buttons = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $buttonType)
-        foreach ($button in $buttons) {
-            if ($button.Current.Name -like 'Synthetic coffee*') {
-                $tile = $button
-                break
-            }
-        }
-        if ($null -eq $tile) { Start-Sleep -Milliseconds 250 }
-    } until ($null -ne $tile -or (Get-Date) -ge $deadline)
-    if ($null -eq $tile) { throw 'The packaged POS did not load the synthetic product' }
-    ClickElement $tile
-    ClickElement (NamedControl ([System.Windows.Automation.ControlType]::Button) 'إتمام الدفع')
-    TextField 'المبلغ المستلم' '100'
-    ClickElement (NamedControl ([System.Windows.Automation.ControlType]::Button) 'تأكيد الدفع')
+        Start-Sleep -Milliseconds 500
+        $process.Refresh()
+    } until ($process.MainWindowHandle -ne 0 -or (Get-Date) -ge $deadline)
+    if ($process.MainWindowHandle -eq 0) { throw 'Packaged Windows app did not restart' }
+    $window = [System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
+    Toggle 'إظهار كلمات المرور'
+    TextField 'اسم المستخدم' 'tester'
+    TextField 'كلمة المرور' $syntheticPassword
+    TapButton 'تسجيل الدخول'
+    TapLink 'الطاولات'
+    TapLink 'ترابيزة 1'
+    TapButton 'إتمام الدفع'
+    TextField 'المبلغ المستلم' '300'
+    TapButton 'تأكيد الدفع'
     NamedControl ([System.Windows.Automation.ControlType]::Button) 'طباعة أو حفظ PDF' | Out-Null
-    Write-Output 'Windows packaged POS created a product, completed payment, and opened a receipt'
+    CaptureWindow 'windows-receipt'
+    # Reopen the invoice from history before reversing its financial and inventory effects.
+    TapLink 'الفواتير'
+    $deadline = (Get-Date).AddSeconds(30)
+    $receiptLink = $null
+    do {
+        foreach ($entry in $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $link)) {
+            if ($entry.Current.Name -like '*#1*') { $receiptLink = $entry; break }
+        }
+        if ($null -eq $receiptLink) { Start-Sleep -Milliseconds 250 }
+    } until ($null -ne $receiptLink -or (Get-Date) -ge $deadline)
+    if ($null -eq $receiptLink) { throw 'Could not open native invoice history entry' }
+    ClickElement $receiptLink
+    TapButton 'حذف الفاتورة'
+    Toggle 'إرجاع الكميات التالية إلى المخزون'
+    TextField 'سبب العملية' 'Synthetic return'
+    Toggle 'إظهار كلمات المرور'
+    TextField 'كلمة مرور المالك' $syntheticPassword
+    Toggle 'إظهار كلمات المرور'
+    CaptureWindow 'windows-invoice-deletion'
+    TapButton 'تأكيد الإجراء'
+    $deleted = [System.Windows.Automation.PropertyCondition]::new($byName, 'محذوفة')
+    Wait-ForElement $window $deleted 'deleted receipt' | Out-Null
+    Write-Output 'Windows packaged POS saved and reopened a mixed order across lock and restart, checked out, and archived a paid invoice'
     Write-Output 'Windows WebView2 rendered and navigated with external proxy traffic blocked'
 } finally {
     $process.Refresh()

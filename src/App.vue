@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { invoke } from '@tauri-apps/api/core'
 import { Coffee, KeyRound, LockKeyhole, LogOut, Settings } from '@lucide/vue'
 import AppearanceControls from './components/AppearanceControls.vue'
 import { inject, onMounted, onUnmounted, provide, ref, watch } from 'vue'
@@ -7,6 +8,7 @@ import AppShell from './components/AppShell.vue'
 import { canAccess } from './auth/permissions'
 import BackupPanel from './auth/BackupPanel.vue'
 import LegacyPanel from './auth/LegacyPanel.vue'
+import DemoPanel from './auth/DemoPanel.vue'
 import AuthForm from './auth/AuthForm.vue'
 import { accountRequest, authTransport, nativeAuth } from './auth/transport'
 import type { Request, Status } from './auth/transport'
@@ -19,6 +21,7 @@ const router = useRouter()
 const dispatch = inject(authTransport, nativeAuth)
 const status = ref<Status | null>(null)
 const processing = ref(false)
+const demo = ref(false)
 let returnTo = '/'
 const roleNames = new Map<string, MessageKey>([['owner', 'owner'], ['manager', 'manager'], ['cashier', 'cashier'], ['inventory_clerk', 'inventoryClerk']])
 const authError = ref<MessageKey | null>(null)
@@ -92,7 +95,17 @@ function onResume() {
   }
 }
 
+async function changeProfile(value: boolean) {
+  demo.value = value
+  status.value = null
+  returnTo = '/'
+  errors.dismiss()
+  await router.replace('/')
+  await request({ type: 'status' })
+}
+
 onMounted(() => {
+  void invoke<boolean>('demo_status').then(value => { demo.value = value }).catch(() => {})
   void request({ type: 'status' })
   timer = setInterval(() => {
     if (status.value?.state === 'authenticated') void request({ type: 'status' })
@@ -114,24 +127,26 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <AppShell v-if="status?.state === 'authenticated'" :display-name="status.user.displayName">
+  <AppShell v-if="status?.state === 'authenticated'" :display-name="status.user.displayName" :key="String(demo)">
     <template #account="{ close }">
       <RouterLink class="account-action" to="/account/password" @click="close"><KeyRound :size="17" aria-hidden="true" />{{ t('changePassword') }}</RouterLink>
       <RouterLink v-if="allowed('settings.manage')" class="account-action" to="/settings" @click="close"><Settings :size="17" aria-hidden="true" />{{ t('accountSettings') }}</RouterLink>
       <button type="button" class="account-action" :disabled="processing" @click="close(); request({ type: 'lock' })"><LockKeyhole :size="17" aria-hidden="true" />{{ t('lock') }}</button>
       <button type="button" class="account-action" :disabled="processing" @click="close(); request({ type: 'logout' })"><LogOut :size="17" aria-hidden="true" />{{ t('logout') }}</button>
     </template>
+    <p v-if="demo" class="pos-total mb-3" role="status">{{ t('demoMode') }}</p>
     <div v-if="errors.current" class="mb-5 flex flex-wrap items-center gap-3 surface border-mk-red p-4 text-mk-red">
       <p role="alert">{{ t(errorMessages[errors.current.code]) }}</p>
       <button type="button" class="ui-button px-3" @click="errors.dismiss">{{ t('dismiss') }}</button>
     </div>
     <RouterView :key="['/pos', '/invoices', '/inventory'].includes(router.currentRoute.value.path) ? router.currentRoute.value.fullPath : router.currentRoute.value.path" />
       <BackupPanel
-        v-if="router.currentRoute.value.path === '/settings' && (allowed('backup.create') || allowed('backup.restore'))"
+        v-if="!demo && router.currentRoute.value.path === '/settings' && (allowed('backup.create') || allowed('backup.restore'))"
         class="mt-5" :can-create="allowed('backup.create')" :can-restore="allowed('backup.restore')"
         @restored="request({ type: 'status' })"
       />
-      <LegacyPanel v-if="router.currentRoute.value.path === '/settings' && allowed('legacy.import')" class="mt-5" />
+      <LegacyPanel v-if="!demo && router.currentRoute.value.path === '/settings' && allowed('legacy.import')" class="mt-5" />
+    <DemoPanel v-if="router.currentRoute.value.path === '/settings' && allowed('demo.manage')" :demo="demo" class="mt-5" @changed="changeProfile" />
   </AppShell>
   <main v-else class="auth-layout viewport-insets min-h-dvh">
     <section class="surface mx-auto my-auto grid w-full max-w-lg gap-4 p-4 sm:p-6">
@@ -139,13 +154,14 @@ onUnmounted(() => {
         <span class="brand-link"><span class="brand-mark"><Coffee :size="20" aria-hidden="true" /></span><b dir="ltr">MK COFFEE</b></span>
         <AppearanceControls />
       </div>
+      <p v-if="demo" class="pos-total">{{ t('demoMode') }}</p>
       <div v-if="status?.state === 'screen_locked'" class="grid gap-1 rounded-lg bg-mk-bg p-3">
         <strong><bdi>{{ status.user.displayName }}</bdi></strong>
         <small>{{ status.roles.map(role => t(roleNames.get(role) ?? 'roles')).join(' · ') }}</small>
       </div>
       <AuthForm v-if="status" :key="status.state" :mode="status.state" :busy="processing" :error="authError" @submit="request" />
       <button v-if="status?.state === 'screen_locked'" type="button" class="ui-button px-3" :disabled="processing" @click="request({ type: 'logout' })">{{ t('switchAccount') }}</button>
-      <details v-if="status?.state === 'setup'">
+      <details v-if="!demo && status?.state === 'setup'">
         <summary class="min-h-11 cursor-pointer rounded-lg border border-mk-line px-3 py-2 font-bold">{{ t('backups') }}</summary>
         <BackupPanel class="mt-2" :can-create="false" :can-restore="true" @restored="request({ type: 'status' })" />
       </details>

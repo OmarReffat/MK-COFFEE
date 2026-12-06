@@ -451,7 +451,7 @@ pub(crate) fn valid_password_hash(hash: &str) -> bool {
     PasswordHash::new(hash).is_ok_and(|parsed| bounded_hash(&parsed))
 }
 
-fn verify_password(password: &str, hash: &str) -> bool {
+pub(crate) fn verify_password(password: &str, hash: &str) -> bool {
     PasswordHash::new(hash).is_ok_and(|parsed| {
         bounded_hash(&parsed)
             && Argon2::default()

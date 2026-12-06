@@ -2,6 +2,7 @@ mod auth;
 mod backup;
 mod legacy;
 mod pos;
+mod profiles;
 mod tables;
 
 use std::sync::Arc;
@@ -21,8 +22,8 @@ pub fn run() {
             let database = Arc::new(mk_coffee_database::Database::new(
                 app.path().app_local_data_dir()?,
             ));
-            app.manage(Arc::new(mk_coffee_database::auth::Auth::new(
-                database.clone(),
+            app.manage(profiles::Profiles::new(Arc::new(
+                mk_coffee_database::auth::Auth::new(database.clone()),
             )));
             tauri::async_runtime::spawn_blocking(move || {
                 if let Err(code) = database.initialize() {
@@ -40,7 +41,11 @@ pub fn run() {
             pos::catalog_action,
             pos::pos_action,
             pos::print_receipt,
-            pos::stock_action
+            pos::stock_action,
+            pos::invoice_admin_action,
+            pos::net_sales,
+            profiles::demo_status,
+            profiles::demo_action
         ])
         .run(tauri::generate_context!())
         .expect("Failed to start MK COFFEE");
@@ -94,7 +99,11 @@ mod tests {
                 "allow-catalog-action",
                 "allow-pos-action",
                 "allow-print-receipt",
-                "allow-stock-action"
+                "allow-stock-action",
+                "allow-invoice-admin-action",
+                "allow-net-sales",
+                "allow-demo-status",
+                "allow-demo-action"
             ])
         );
         assert_eq!(capability["local"], true);

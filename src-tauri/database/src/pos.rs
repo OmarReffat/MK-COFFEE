@@ -148,6 +148,7 @@ pub struct InvoiceSummary {
     pub table_name: Option<String>,
     pub method: String,
     pub total_minor: i64,
+    pub status: String,
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -160,6 +161,7 @@ pub struct Invoice {
     pub received_minor: Option<i64>,
     pub change_minor: Option<i64>,
     pub lines: Vec<Line>,
+    pub administration: Vec<InvoiceEvent>,
 }
 
 #[derive(Debug, Serialize)]
@@ -399,7 +401,7 @@ fn set_line(
 
 const INVOICE_SELECT: &str =
     "SELECT i.number,i.issued_at,i.cashier_name,i.table_number,i.table_name,p.method,
-    i.total_minor,i.subtotal_minor,i.discount_minor,p.cash_received_minor,p.cash_change_minor,i.id
+    i.total_minor,i.subtotal_minor,i.discount_minor,p.cash_received_minor,p.cash_change_minor,i.id,i.status
     FROM invoices i JOIN payments p ON p.invoice_id=i.id AND p.pos=1";
 
 fn summary(r: &Row<'_>) -> rusqlite::Result<InvoiceSummary> {
@@ -411,6 +413,7 @@ fn summary(r: &Row<'_>) -> rusqlite::Result<InvoiceSummary> {
         table_name: r.get(4)?,
         method: r.get(5)?,
         total_minor: r.get(6)?,
+        status: r.get(12)?,
     })
 }
 
@@ -427,6 +430,7 @@ fn invoice(tx: &Transaction<'_>, number: i64) -> crate::Result<Result<Invoice, A
                     received_minor: r.get(9)?,
                     change_minor: r.get(10)?,
                     lines: Vec::new(),
+                    administration: Vec::new(),
                 };
                 Ok((header, r.get::<_, String>(11)?))
             },
@@ -440,7 +444,7 @@ fn invoice(tx: &Transaction<'_>, number: i64) -> crate::Result<Result<Invoice, A
          FROM invoice_items WHERE invoice_id=?1 ORDER BY rowid",
     )?;
     result.lines = query
-        .query_map([id], |r| {
+        .query_map([&id], |r| {
             Ok(Line {
                 product_id: None,
                 name: r.get(0)?,
@@ -449,6 +453,19 @@ fn invoice(tx: &Transaction<'_>, number: i64) -> crate::Result<Result<Invoice, A
                 unit_price_minor: r.get(3)?,
                 total_minor: r.get(4)?,
                 measure: r.get(5)?,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut events=tx.prepare("SELECT action,actor_name,reason,restored_stock,financial_reversal_minor,recorded_at FROM invoice_admin_events WHERE invoice_id=?1 ORDER BY rowid")?;
+    result.administration = events
+        .query_map([&id], |r| {
+            Ok(InvoiceEvent {
+                action: r.get(0)?,
+                actor_name: r.get(1)?,
+                reason: r.get(2)?,
+                restored_stock: r.get(3)?,
+                financial_reversal_minor: r.get(4)?,
+                recorded_at: r.get(5)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -471,7 +488,13 @@ fn checkout(
         )
         .optional()?;
     if let Some(previous) = previous {
-        return Ok(invoice(tx, previous)?.map(PosResponse::Invoice));
+        return Ok(invoice(tx, previous)?.and_then(|invoice| {
+            if invoice.summary.status == "deleted" {
+                Err(AuthError::OrderClosed)
+            } else {
+                Ok(PosResponse::Invoice(invoice))
+            }
+        }));
     }
 
     let current = match open_order(tx, id, revision)? {
@@ -652,7 +675,13 @@ fn execute(
             method,
             received_minor,
         } => checkout(tx, actor, &id, revision, method, received_minor),
-        PosAction::Invoice { number } => Ok(invoice(tx, number)?.map(PosResponse::Invoice)),
+        PosAction::Invoice { number } => Ok(invoice(tx, number)?.and_then(|invoice| {
+            if invoice.summary.status == "deleted" {
+                Err(AuthError::OrderMissing)
+            } else {
+                Ok(PosResponse::Invoice(invoice))
+            }
+        })),
         PosAction::Invoices {
             number,
             date,
@@ -670,7 +699,7 @@ fn execute(
                     return Ok(Err(AuthError::InvalidFilter));
                 }
             }
-            let mut query=tx.prepare(&format!("{INVOICE_SELECT} WHERE i.number IS NOT NULL
+            let mut query=tx.prepare(&format!("{INVOICE_SELECT} WHERE i.number IS NOT NULL AND i.status<>'deleted'
                 AND (?1 IS NULL OR i.number=?1) AND (?2 IS NULL OR i.business_date=?2)
                 AND (?3 IS NULL OR p.method=?3) AND (?4 IS NULL OR i.number<?4) ORDER BY i.number DESC LIMIT ?5"))?;
             let records = query
@@ -700,6 +729,139 @@ impl Auth {
             }
             tx.execute_batch("RELEASE pos_action")?;
             Ok(result)
+        })
+    }
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct InvoiceEvent {
+    action: String,
+    actor_name: String,
+    reason: String,
+    restored_stock: bool,
+    financial_reversal_minor: i64,
+    recorded_at: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum InvoiceAdminAction {
+    Preview {
+        number: i64,
+    },
+    DeletedHistory {
+        before: Option<i64>,
+    },
+    DeletedInvoice {
+        number: i64,
+    },
+    Reverse {
+        number: i64,
+        delete: bool,
+        reason: String,
+        restore_stock: bool,
+    },
+}
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReturnItem {
+    name: String,
+    quantity: i64,
+    measure: String,
+}
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReversePreview {
+    financial_reversal_minor: i64,
+    items: Vec<ReturnItem>,
+}
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum InvoiceAdminResponse {
+    Preview(ReversePreview),
+    History(Vec<InvoiceSummary>),
+    Invoice(Box<Invoice>),
+}
+
+fn owner_identity(tx: &Transaction<'_>, actor: &str) -> crate::Result<Option<(String, String)>> {
+    Ok(tx.query_row("SELECT display_name,password_hash FROM users WHERE id=?1 AND active=1 AND EXISTS(
+         SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=?1 AND r.code='owner')",
+        [actor],|r|Ok((r.get(0)?,r.get(1)?))).optional()?)
+}
+
+fn invoice_identity(
+    tx: &Transaction<'_>,
+    number: i64,
+) -> crate::Result<Option<(String, String, i64)>> {
+    Ok(tx
+        .query_row(
+            "SELECT id,status,total_minor FROM invoices WHERE number=?1",
+            [number],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?)
+}
+
+impl Auth {
+    pub fn invoice_admin(
+        &self,
+        action: InvoiceAdminAction,
+        password: Option<&str>,
+    ) -> Result<InvoiceAdminResponse, AuthError> {
+        self.authorized(&["invoices.admin"],|tx,actor| {
+            let Some((actor_name,hash))=owner_identity(tx,actor)? else {return Ok(Err(AuthError::Forbidden));};
+            match action {
+                InvoiceAdminAction::Preview { number }=>{
+                    let Some((id,status,total))=invoice_identity(tx,number)? else{return Ok(Err(AuthError::OrderMissing));};
+                    if status=="deleted" {return Ok(Err(AuthError::OrderClosed));}
+                    let items=stock::returnable(tx,&id)?.into_iter().map(|(id,_,quantity,name)|{
+                        let measure=tx.query_row("SELECT l.sale_measure FROM inventory_transactions m JOIN invoice_items l ON l.id=m.invoice_item_id WHERE m.id=?1",
+                            [id],|r|r.get(0))?;
+                        Ok(ReturnItem{name,quantity,measure})
+                    }).collect::<rusqlite::Result<_>>()?;
+                    Ok(Ok(InvoiceAdminResponse::Preview(ReversePreview{financial_reversal_minor:if status=="paid"{total}else{0},items})))
+                }
+                InvoiceAdminAction::DeletedHistory {before}=>{
+                    let mut stmt=tx.prepare(&format!("{INVOICE_SELECT} WHERE i.status='deleted' AND (?1 IS NULL OR i.number<?1) ORDER BY i.number DESC LIMIT ?2"))?;
+                    let list=stmt.query_map(params![before,INVOICE_PAGE],summary)?.collect::<rusqlite::Result<_>>()?;
+                    Ok(Ok(InvoiceAdminResponse::History(list)))
+                }
+                InvoiceAdminAction::DeletedInvoice {number}=>Ok(invoice(tx,number)?.and_then(|invoice| {
+                    if invoice.summary.status!="deleted" {Err(AuthError::OrderMissing)}
+                    else {Ok(InvoiceAdminResponse::Invoice(Box::new(invoice)))}
+                })),
+                InvoiceAdminAction::Reverse {number,delete,reason,restore_stock}=>{
+                    let reason=reason.trim();
+                    if reason.is_empty() || !valid_text(reason,300){return Ok(Err(AuthError::InvalidReason));}
+                    if !password.is_some_and(|password|password.len()<=256 && crate::auth::verify_password(password,&hash)){
+                        return Ok(Err(AuthError::InvalidCredentials));
+                    }
+                    let Some((id,prior,total))=invoice_identity(tx,number)? else{return Ok(Err(AuthError::OrderMissing));};
+                    if prior=="deleted" || (!delete && prior=="cancelled") {
+                        return Ok(invoice(tx,number)?.map(|invoice| InvoiceAdminResponse::Invoice(Box::new(invoice))));
+                    }
+                    let (status,action,movement)=if delete {("deleted","delete","delete_reversal")} else {("cancelled","cancel","cancel_reversal")};
+                    let restored=restore_stock && stock::return_invoice(tx,&id,actor,movement,reason)?;
+                    tx.execute("INSERT INTO invoice_admin_events(id,invoice_id,action,actor_id,actor_name,reason,restored_stock,financial_reversal_minor)
+                        VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
+                        params![Uuid::new_v4().to_string(),id,action,actor,actor_name,reason,restored,if prior=="paid"{total}else{0}])?;
+                    tx.execute("UPDATE invoices SET status=?1 WHERE id=?2",params![status,id])?;
+                    audit_entity(tx,actor,if delete{"invoice.deleted"}else{"invoice.cancelled"},&id)?;
+                    Ok(invoice(tx,number)?.map(|invoice| InvoiceAdminResponse::Invoice(Box::new(invoice))))
+                }
+            }
+        })
+    }
+
+    pub fn net_sales(&self) -> Result<i64, AuthError> {
+        self.authorized(&["reports.sales.read"],|tx,_| {
+            Ok(Ok(tx.query_row("SELECT COALESCE(SUM(total_minor),0) FROM invoices WHERE number IS NOT NULL AND status='paid'",[],|r|r.get(0))?))
         })
     }
 }

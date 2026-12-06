@@ -34,3 +34,9 @@ Tables are stored in local SQLite and included in portable backups. Database and
 Create categories and unit-based products in **Products**. Select a table or takeaway to start an order. Changes persist from the first accepted item, and **Open orders** reopens unpaid orders. Checkout records payment locally and opens an immutable receipt. **Invoices** supports lookup, filtering, and reprinting. Select the thermal width and choose a printer or PDF destination from the system print dialog.
 
 See the [architecture](docs/ARCHITECTURE.md) for permissions, numbering, rounding, backup compatibility, and system printing requirements.
+
+## Inventory and invoice administration
+
+Products can be Regular, Stock-tracked, or Weight-based. Stock quantities are reserved by open orders and deducted on successful checkout. Coffee Beans uses the shared catalog and supports price per kilogram with integer-gram quantities. The Owner can cancel or soft-delete issued invoices after reauthentication, and can return quantities linked to the original stock deductions.
+
+Use **Demo data management** in Settings to open or remove the separate temporary demo database. Sign in to the demo profile as `demo` with the Owner password used to open it if the demo session is signed out. Removing the demo returns you to production sign-in.

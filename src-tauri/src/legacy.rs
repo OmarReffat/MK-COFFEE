@@ -1,9 +1,9 @@
 use mk_coffee_database::{
-    auth::{Auth, AuthError},
+    auth::AuthError,
     legacy::{Imported, LegacyError, LegacyFailure, PreparedLegacy, Preview},
 };
 use serde::{Deserialize, Serialize};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_fs::{FsExt, OpenOptions};
@@ -39,7 +39,7 @@ pub async fn legacy_action(
 }
 
 fn execute(app: &tauri::AppHandle, request: Request) -> Result<Response, LegacyFailure> {
-    let auth = app.state::<Arc<Auth>>();
+    let auth = app.state::<crate::profiles::Profiles>().documents()?;
     let selection = app.state::<Selection>();
     match request {
         Request::Inspect => {

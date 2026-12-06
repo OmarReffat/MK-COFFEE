@@ -37,6 +37,10 @@ fn main() {
             "pos_action",
             "print_receipt",
             "stock_action",
+            "invoice_admin_action",
+            "net_sales",
+            "demo_status",
+            "demo_action",
         ]),
     ))
     .expect("Failed to configure the Tauri app");

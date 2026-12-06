@@ -201,16 +201,16 @@ onMounted(load)
           <template v-if="productType !== 'regular'">
             <div class="catalog-prices">
               <label v-if="productType !== priorType" class="grid gap-1">{{ t('stockOpening') }} ({{ t(productType === 'weight' ? 'gram' : 'each') }})
-                <input v-model.number="opening" class="pos-input" type="number" min="0" max="1000000000" :disabled="busy" />
+                <input v-model.number="opening" class="pos-input" :aria-label="t('stockOpening')" inputmode="numeric" min="0" max="1000000000" :disabled="busy" />
               </label>
               <label class="grid gap-1">{{ t('stockMinimum') }} ({{ t(productType === 'weight' ? 'gram' : 'each') }})
-                <input v-model.number="minimum" class="pos-input" type="number" min="0" max="1000000000" :disabled="busy" />
+                <input v-model.number="minimum" class="pos-input" :aria-label="t('stockMinimum')" inputmode="numeric" min="0" max="1000000000" :disabled="busy" />
               </label>
             </div>
             <label v-if="productType === 'stock'" class="grid gap-1">{{ t('stockUnit') }}<input v-model="measureLabel" maxlength="40" class="pos-input" :disabled="busy" /></label>
           </template>
           <div class="catalog-prices">
-            <label class="grid min-w-0 gap-1">{{ t('price') }} {{ productType === 'weight' ? t('perKg') : '' }}<input v-model="price" required inputmode="decimal" dir="ltr" class="pos-input" :disabled="busy" /></label>
+            <label class="grid min-w-0 gap-1">{{ t('price') }} {{ productType === 'weight' ? t('perKg') : '' }}<input v-model="price" :aria-label="t('price')" required inputmode="decimal" dir="ltr" class="pos-input" :disabled="busy" /></label>
             <label class="grid min-w-0 gap-1">{{ t('cost') }} {{ productType === 'weight' ? t('perKg') : '' }}<input v-model="cost" inputmode="decimal" dir="ltr" class="pos-input" :disabled="busy" /></label>
           </div>
           <label class="grid gap-1 text-sm">{{ t('productImage') }}<input type="file" accept="image/png,image/jpeg" class="pos-input" :disabled="busy" @change="selectImage" /></label>

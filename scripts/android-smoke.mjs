@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 import process from 'node:process'
-import { verifyNativeSale } from './native-sale.mjs'
+import { verifyNativeSale, verifyNativeStock } from './native-sale.mjs'
 
 const app = 'com.mkcoffee.pos'
 const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8', timeout: 30_000 }).trim()
@@ -29,6 +31,13 @@ const pid = adb('shell', 'pidof', app)
 assert.match(pid, /^\d+$/)
 const port = adb('forward', 'tcp:0', `localabstract:webview_devtools_remote_${pid}`)
 let socket
+function capture(name) {
+  const directory = process.env.MK_NATIVE_SCREENSHOT_DIR
+  if (!directory) return
+  mkdirSync(directory, { recursive: true })
+  const png = execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 8 * 1024 * 1024, timeout: 30_000 })
+  writeFileSync(join(directory, name + '.png'), png)
+}
 
 try {
   const target = await until(async () => {
@@ -141,6 +150,7 @@ try {
   if (printSpoolerAvailable) {
     await evaluate(`location.hash = '#/invoices?number=${invoiceNumber}'`)
     await until(() => evaluate("Boolean(document.querySelector('.receipt'))"), 'the native sale receipt')
+    capture('android-receipt')
     await evaluate("[...document.querySelectorAll('main button')].find(button => button.textContent.trim() === 'طباعة أو حفظ PDF').click()")
     await until(() => /mResumedActivity.*com\.android\.printspooler|topResumedActivity.*com\.android\.printspooler/.test(adb('shell', 'dumpsys', 'activity', 'activities')), 'the Android system print dialog')
     adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
@@ -150,9 +160,16 @@ try {
   } else {
     process.stdout.write('Android emulator image has no print spooler; system print UI was not exercised\n')
   }
+  await verifyNativeStock(evaluate, password)
+  await evaluate("location.hash = '#/beans'")
+  await until(() => evaluate("Boolean(document.querySelector('.catalog-card'))"), 'the native beans catalog')
+  capture('android-beans')
+  await evaluate("location.hash = '#/inventory'")
+  await until(() => evaluate("Boolean(document.querySelector('main .table-grid'))"), 'the native inventory cards')
+  capture('android-inventory')
   const origin = await evaluate('location.origin')
   assert.ok(requests.length > 0, 'Expected WebView resource requests')
-  assert.ok(requests.every((url) => url.startsWith(origin + '/') || url.startsWith('data:') || /^(?:ipc:\/\/localhost|http:\/\/ipc\.localhost)\/(?:auth_action|table_action|catalog_action|pos_action|print_receipt)(?:[?#]|$)/.test(url)))
+  assert.ok(requests.every((url) => url.startsWith(origin + '/') || url.startsWith('data:') || /^(?:ipc:\/\/localhost|http:\/\/ipc\.localhost)\/(?:auth_action|table_action|catalog_action|pos_action|print_receipt|stock_action|invoice_admin_action|net_sales|demo_status|demo_action)(?:[?#]|$)/.test(url)))
   process.stdout.write('Android debug APK installed and started in airplane mode; hardware Back and local resources verified\n')
 } finally {
   socket?.close()

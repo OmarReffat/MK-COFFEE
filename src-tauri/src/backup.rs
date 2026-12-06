@@ -1,12 +1,9 @@
 use mk_coffee_database::{
-    auth::{Auth, AuthError, BackupFailure, BackupHistory, BackupOperation},
+    auth::{AuthError, BackupFailure, BackupHistory, BackupOperation},
     backup::{BackupError, Manifest, PreparedBackup},
 };
 use serde::{Deserialize, Serialize};
-use std::{
-    io,
-    sync::{Arc, Mutex},
-};
+use std::{io, sync::Mutex};
 use tauri::Manager;
 use tauri_plugin_dialog::{DialogExt, FilePath};
 use tauri_plugin_fs::{FsExt, OpenOptions};
@@ -52,7 +49,7 @@ pub async fn backup_action(
 }
 
 fn execute(app: &tauri::AppHandle, request: Request) -> Result<Response, BackupFailure> {
-    let auth = app.state::<Arc<Auth>>();
+    let auth = app.state::<crate::profiles::Profiles>().documents()?;
     let selection = app.state::<Selection>();
     match request {
         Request::Create => {

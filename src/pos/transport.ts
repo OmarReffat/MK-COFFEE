@@ -27,8 +27,9 @@ export type Order = {
   openedAt: string; note: string; revision: number; discountKind: DiscountKind; discountValue: number
   lines: Line[]; totals: Totals
 }
-export type InvoiceSummary = { number: number; issuedAt: string; cashierName: string; tableNumber: number | null; tableName: string | null; method: Method; totalMinor: number }
-export type Invoice = InvoiceSummary & Totals & { receivedMinor: number | null; changeMinor: number | null; lines: Line[] }
+export type InvoiceStatus = 'paid' | 'cancelled' | 'deleted'
+export type InvoiceSummary = { status?: InvoiceStatus; number: number; issuedAt: string; cashierName: string; tableNumber: number | null; tableName: string | null; method: Method; totalMinor: number }
+export type Invoice = InvoiceSummary & Totals & { receivedMinor: number | null; changeMinor: number | null; lines: Line[]; administration?: InvoiceEvent[] }
 type Revision = { id: string; revision: number }
 export type PosAction =
   | { type: 'view'; tableId: string | null; orderId: string | null }
@@ -47,6 +48,7 @@ export const printReceipt = (number: number) => invoke<void>('print_receipt', { 
 
 const messages = new Map<unknown, MessageKey>([
   ['invalid_stock', 'invalidStock'], ['insufficient_stock', 'insufficientStock'], ['stock_type_locked', 'stockTypeLocked'],
+  ['invalid_credentials', 'invalidCredentials'],
   ['locked', 'locked'], ['forbidden', 'forbidden'], ['invalid_catalog', 'invalidCatalog'], ['catalog_in_use', 'catalogInUse'],
   ['invalid_image', 'invalidImage'], ['product_unavailable', 'productUnavailable'], ['occupied_table', 'occupiedTable'],
   ['inactive_table', 'tableInactive'], ['order_missing', 'orderMissing'], ['order_closed', 'orderClosed'],
@@ -93,3 +95,14 @@ export function parseWeight(input: string, inKilograms: boolean): number | null 
   const grams = Number(inKilograms ? whole + fraction.padEnd(3, '0') : whole)
   return Number.isSafeInteger(grams) && grams > 0 && grams <= 1_000_000 ? grams : null
 }
+
+type InvoiceEvent = { action: 'cancel' | 'delete'; actorName: string; reason: string; restoredStock: boolean; financialReversalMinor: number; recordedAt: string }
+export type ReversePreview = { financialReversalMinor: number; items: { name: string; quantity: number; measure: 'unit' | 'gram' }[] }
+type InvoiceAdminAction = { type: 'preview' | 'deleted_invoice'; number: number }
+  | { type: 'deleted_history'; before: number | null }
+  | { type: 'reverse'; number: number; delete: boolean; restoreStock: boolean; reason: string }
+export const invoiceAdmin = <T>(request: InvoiceAdminAction, password?: string) =>
+  invoke<T>('invoice_admin_action', { request, password: password ?? null })
+export const netSales = () => invoke<number>('net_sales')
+export const invoiceStatusMessage = (status?: InvoiceStatus): MessageKey =>
+  status === 'deleted' ? 'invoiceDeleted' : status === 'cancelled' ? 'invoiceCancelled' : 'invoicePaid'

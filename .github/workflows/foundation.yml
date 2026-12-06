@@ -67,7 +67,14 @@ jobs:
           if-no-files-found: error
       - name: Smoke-test the packaged Windows executable
         shell: powershell
+        env:
+          MK_NATIVE_SCREENSHOT_DIR: ${{ runner.temp }}/mk-windows-screens
         run: ./scripts/windows-smoke.ps1
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: mk-coffee-windows-screenshots
+          path: ${{ runner.temp }}/mk-windows-screens
+          if-no-files-found: error
 
   android:
     runs-on: ubuntu-24.04
@@ -207,12 +214,17 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: |
-            node scripts/android-smoke.mjs "$(find debug-apk -name '*.apk' -print -quit)"
+            MK_NATIVE_SCREENSHOT_DIR="$RUNNER_TEMP/mk-android-screens" node scripts/android-smoke.mjs "$(find debug-apk -name '*.apk' -print -quit)"
             bash scripts/android-portability.sh
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: mk-phase02-android-fixture
           path: portability/android.mkb
+          if-no-files-found: error
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: mk-coffee-android-screenshots
+          path: ${{ runner.temp }}/mk-android-screens
           if-no-files-found: error
 
   windows-restore-fixture:

@@ -1,16 +1,16 @@
+use crate::profiles::Profiles;
 use mk_coffee_database::{
-    auth::{Auth, AuthError},
+    auth::AuthError,
     catalog::{Catalog, CatalogAction},
     pos::{PosAction, PosResponse},
 };
-use std::sync::Arc;
 
 #[tauri::command]
 pub async fn catalog_action(
-    auth: tauri::State<'_, Arc<Auth>>,
+    auth: tauri::State<'_, Profiles>,
     request: CatalogAction,
 ) -> Result<Catalog, AuthError> {
-    let auth = auth.inner().clone();
+    let auth = auth.current()?;
     tauri::async_runtime::spawn_blocking(move || auth.catalog_action(request))
         .await
         .map_err(|_| AuthError::DatabaseUnavailable)?
@@ -18,10 +18,10 @@ pub async fn catalog_action(
 
 #[tauri::command]
 pub async fn pos_action(
-    auth: tauri::State<'_, Arc<Auth>>,
+    auth: tauri::State<'_, Profiles>,
     request: PosAction,
 ) -> Result<PosResponse, AuthError> {
-    let auth = auth.inner().clone();
+    let auth = auth.current()?;
     tauri::async_runtime::spawn_blocking(move || auth.pos_action(request))
         .await
         .map_err(|_| AuthError::DatabaseUnavailable)?
@@ -41,10 +41,10 @@ pub fn receipt_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
 #[tauri::command]
 pub async fn print_receipt(
     webview: tauri::Webview,
-    auth: tauri::State<'_, Arc<Auth>>,
+    auth: tauri::State<'_, Profiles>,
     number: i64,
 ) -> Result<(), AuthError> {
-    let auth = auth.inner().clone();
+    let auth = auth.current()?;
     tauri::async_runtime::spawn_blocking(move || auth.pos_action(PosAction::Invoice { number }))
         .await
         .map_err(|_| AuthError::DatabaseUnavailable)??;
@@ -65,11 +65,33 @@ pub async fn print_receipt(
 
 #[tauri::command]
 pub async fn stock_action(
-    auth: tauri::State<'_, Arc<Auth>>,
+    auth: tauri::State<'_, Profiles>,
     request: mk_coffee_database::stock::StockAction,
 ) -> Result<mk_coffee_database::stock::StockResponse, AuthError> {
-    let auth = auth.inner().clone();
+    let auth = auth.current()?;
     tauri::async_runtime::spawn_blocking(move || auth.stock_action(request))
+        .await
+        .map_err(|_| AuthError::DatabaseUnavailable)?
+}
+
+#[tauri::command]
+pub async fn invoice_admin_action(
+    auth: tauri::State<'_, Profiles>,
+    request: mk_coffee_database::pos::InvoiceAdminAction,
+    password: Option<crate::auth::Secret>,
+) -> Result<mk_coffee_database::pos::InvoiceAdminResponse, AuthError> {
+    let auth = auth.current()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        auth.invoice_admin(request, password.as_ref().map(crate::auth::Secret::expose))
+    })
+    .await
+    .map_err(|_| AuthError::DatabaseUnavailable)?
+}
+
+#[tauri::command]
+pub async fn net_sales(auth: tauri::State<'_, Profiles>) -> Result<i64, AuthError> {
+    let auth = auth.current()?;
+    tauri::async_runtime::spawn_blocking(move || auth.net_sales())
         .await
         .map_err(|_| AuthError::DatabaseUnavailable)?
 }

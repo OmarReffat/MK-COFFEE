@@ -23,3 +23,9 @@ Version 3 introduces security revisions. Version 4 seeds the permission catalog 
 The migration adds unit sale metadata, catalog image payloads, order state and revisions, and receipt snapshots. Tests verify the single-open-order constraint and atomic invoice/payment writes. Invoices and payments use unique partial indexes for the POS lifecycle. The migration preserves pre-POS orders and payment rows with their existing foreign keys. It enables zero-value payments for numbered POS invoices when the authorized discount covers the full amount.
 
 Archives from schema 5, 6 and 7 remain compatible with the version 1 container. Older schemas are validated against their own definitions and migrated on the staging copy. Prices, order snapshots, invoice numbering, and images are included in backups. Data and backups remain plaintext pending Phase 09.
+
+## Schema versions 8 and 9
+
+Version 8 adds product type, physical balance, minimum balance, inventory movement metadata and unit or gram snapshots on sale lines. Existing products default to Regular with no new stock. The open orders identify current reservations. The inventory ledger's unique operation references protect adjustment, deduction and reversal records from replay.
+
+Version 9 adds invoice states and immutable administrative events. Active sales totals exclude cancelled and deleted invoices. Deleted invoices occupy their original numbers. Historical invoices without sale-ledger movements have nothing to return to stock. Backup containers remain plaintext and support database schemas 5 through 9. Older snapshots are verified using their matching schema before staged migration.

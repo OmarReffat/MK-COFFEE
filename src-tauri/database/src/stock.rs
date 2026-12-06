@@ -291,6 +291,55 @@ impl Auth {
     }
 }
 
+pub(crate) fn returnable(
+    tx: &Transaction<'_>,
+    invoice_id: &str,
+) -> crate::Result<Vec<(String, String, i64, String)>> {
+    let mut query = tx.prepare(
+        "SELECT m.id,s.product_id,-m.quantity_delta_microunits/1000000,l.name_snapshot
+        FROM inventory_transactions m JOIN invoice_items l ON l.id=m.invoice_item_id
+        JOIN inventory_items s ON s.id=m.inventory_item_id
+        WHERE l.invoice_id=?1 AND m.kind='sale' AND m.quantity_delta_microunits<0 AND NOT EXISTS(
+          SELECT 1 FROM inventory_transactions r WHERE r.operation_ref='return:'||m.id)
+        ORDER BY m.rowid",
+    )?;
+    let rows = query.query_map([invoice_id], |r| {
+        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+pub(crate) fn return_invoice(
+    tx: &Transaction<'_>,
+    invoice_id: &str,
+    actor: &str,
+    kind: &str,
+    reason: &str,
+) -> crate::Result<bool> {
+    let rows = returnable(tx, invoice_id)?;
+    for (original, product, delta, _) in &rows {
+        let (invoice_line, order): (String, Option<String>) = tx.query_row(
+            "SELECT invoice_item_id,order_id FROM inventory_transactions WHERE id=?1",
+            [original],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        record(
+            tx,
+            Change {
+                product,
+                actor,
+                delta: *delta,
+                kind,
+                reason,
+                operation: &format!("return:{original}"),
+                order: order.as_deref(),
+                invoice_line: Some(&invoice_line),
+            },
+        )?;
+    }
+    Ok(!rows.is_empty())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -427,5 +476,54 @@ mod tests {
         );
         assert_eq!(quantities(&auth, &bottle), (4, 0, 4));
         assert_eq!(quantities(&auth, &beans), (1750, 0, 1750));
+        use crate::pos::InvoiceAdminAction;
+        let number = invoice.summary.number;
+        let reverse = |delete, restore_stock| InvoiceAdminAction::Reverse {
+            number,
+            delete,
+            reason: "Synthetic return".into(),
+            restore_stock,
+        };
+        assert!(matches!(
+            auth.invoice_admin(reverse(false, true), Some("incorrect")),
+            Err(AuthError::InvalidCredentials)
+        ));
+        assert_eq!(auth.net_sales().unwrap(), 40000);
+        auth.invoice_admin(reverse(false, false), Some(&password))
+            .unwrap();
+        auth.invoice_admin(reverse(false, true), Some(&password))
+            .unwrap();
+        assert_eq!(quantities(&auth, &beans), (1750, 0, 1750));
+        assert_eq!(auth.net_sales().unwrap(), 10000);
+        auth.invoice_admin(reverse(true, true), Some(&password))
+            .unwrap();
+        auth.invoice_admin(reverse(true, true), Some(&password))
+            .unwrap();
+        assert_eq!(quantities(&auth, &bottle), (6, 0, 6));
+        assert_eq!(quantities(&auth, &beans), (2000, 0, 2000));
+        assert_eq!(auth.net_sales().unwrap(), 10000);
+        assert!(matches!(
+            auth.pos_action(PosAction::Invoice { number }),
+            Err(AuthError::OrderMissing)
+        ));
+        assert!(auth
+            .invoice_admin(InvoiceAdminAction::DeletedInvoice { number }, None)
+            .is_ok());
+        db.transaction(|tx| {
+            assert_eq!(
+                tx.query_row("SELECT COUNT(*) FROM payments", [], |r| r.get::<_, i64>(0))?,
+                2
+            );
+            assert_eq!(
+                tx.query_row(
+                    "SELECT SUM(financial_reversal_minor) FROM invoice_admin_events",
+                    [],
+                    |r| r.get::<_, i64>(0)
+                )?,
+                30000
+            );
+            Ok(())
+        })
+        .unwrap();
     }
 }
