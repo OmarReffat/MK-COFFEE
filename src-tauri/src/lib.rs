@@ -39,7 +39,8 @@ pub fn run() {
             tables::table_action,
             pos::catalog_action,
             pos::pos_action,
-            pos::print_receipt
+            pos::print_receipt,
+            pos::stock_action
         ])
         .run(tauri::generate_context!())
         .expect("Failed to start MK COFFEE");
@@ -92,7 +93,8 @@ mod tests {
                 "allow-table-action",
                 "allow-catalog-action",
                 "allow-pos-action",
-                "allow-print-receipt"
+                "allow-print-receipt",
+                "allow-stock-action"
             ])
         );
         assert_eq!(capability["local"], true);

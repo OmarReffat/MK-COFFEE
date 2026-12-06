@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { Coffee, Folder, Package, Plus } from '@lucide/vue'
-import { inject, onMounted, ref } from 'vue'
+import { computed, inject, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
+import type { ProductType } from '../inventory/transport'
 import { canAccess } from '../auth/permissions'
 import { t } from '../localization'
 import { catalogAction, minorInput, money, parseMinor, productName } from '../pos/transport'
@@ -10,6 +12,20 @@ import { useRequest } from '../pos/useRequest'
 const allowed = inject(canAccess, () => false)
 const { busy, error, run } = useRequest()
 const data = ref<Catalog>()
+const route = useRoute()
+const beans = computed(() => route.path === '/beans')
+const productType = ref<ProductType>('regular')
+const priorType = ref<ProductType>()
+const opening = ref(0)
+const minimum = ref(0)
+const measureLabel = ref('')
+const search = ref('')
+const categoryFilter = ref('')
+const filtered = computed(() => data.value?.products.filter(product =>
+  (!beans.value || product.productType === 'weight') &&
+  (!categoryFilter.value || product.categoryId === categoryFilter.value) &&
+  [product.name, product.translatedName].some(name => name?.toLowerCase().includes(search.value.trim().toLowerCase())),
+) ?? [])
 const editor = ref<HTMLDialogElement>()
 const confirmation = ref<HTMLDialogElement>()
 const entryType = ref<'product' | 'category'>('product')
@@ -36,6 +52,11 @@ function open(type: 'product' | 'category', entry?: Product | Category) {
   entryType.value = type
   const product = entry && 'priceMinor' in entry ? entry : undefined
   id.value = entry?.id ?? null
+  priorType.value = product?.productType
+  productType.value = product?.productType ?? (beans.value ? 'weight' : 'regular')
+  opening.value = 0
+  minimum.value = product?.stock?.minimum ?? 0
+  measureLabel.value = product?.stock?.measureLabel ?? ''
   name.value = entry?.name ?? ''
   translated.value = product?.translatedName ?? ''
   category.value = product?.categoryId ?? data.value?.categories[0]?.id ?? ''
@@ -90,6 +111,7 @@ function save() {
     action = {
       type: 'save_product', id: id.value, name: name.value, translatedName: translated.value || null,
       categoryId: category.value, priceMinor, costMinor, active: active.value, image: image.value,
+      stock: { productType: productType.value, opening: productType.value === priorType.value ? 0 : opening.value, minimum: minimum.value, measureLabel: measureLabel.value },
     }
   }
   void run(() => catalogAction(action), result => { data.value = result; editor.value?.close() })
@@ -111,7 +133,7 @@ onMounted(load)
 <template>
   <section class="pos-workspace" :aria-busy="busy">
     <header class="pos-heading">
-      <h1 class="pos-title"><Package :size="23" aria-hidden="true" />{{ t('products') }}</h1>
+      <h1 class="pos-title"><Package :size="23" aria-hidden="true" />{{ t(beans ? 'beans' : 'products') }}</h1>
       <div v-if="allowed('products.manage') && data" class="pos-tools">
         <button type="button" class="ui-button gap-2 px-3" :disabled="busy" @click="open('category')"><Folder :size="17" aria-hidden="true" />{{ t('addCategory') }}</button>
         <button type="button" class="ui-primary gap-2 px-3" :disabled="busy || !data.categories.length" @click="open('product')"><Plus :size="18" aria-hidden="true" />{{ t('addProduct') }}</button>
@@ -130,16 +152,27 @@ onMounted(load)
         </button>
       </div>
     </section>
-    <div v-if="data?.products.length" class="pos-products catalog-products">
-      <article v-for="product in data.products" :key="product.id" class="surface catalog-card">
+    <div v-if="data" class="catalog-prices">
+      <label class="grid gap-1">{{ t('searchProducts') }}<input v-model="search" class="pos-input" type="search" /></label>
+      <label class="grid gap-1">{{ t('category') }}<select v-model="categoryFilter" class="pos-input">
+        <option value="">{{ t('allCategories') }}</option><option v-for="entry in data.categories" :key="entry.id" :value="entry.id">{{ entry.name }}</option>
+      </select></label>
+    </div>
+    <div v-if="filtered.length" class="pos-products catalog-products">
+      <article v-for="product in filtered" :key="product.id" class="surface catalog-card">
         <div class="pos-product-media">
           <img v-if="product.image" :src="product.image" alt="" loading="lazy" />
           <Coffee v-else :size="40" :stroke-width="1.25" aria-hidden="true" />
         </div>
         <div class="grid gap-2 p-3">
           <h2 class="break-words font-black"><bdi>{{ productName(product) }}</bdi></h2>
-          <p class="text-xs text-mk-muted">{{ data.categories.find(entry => entry.id === product.categoryId)?.name }} · {{ t(product.active ? 'active' : 'disabled') }}</p>
-          <strong><bdi>{{ money(product.priceMinor) }}</bdi></strong>
+          <p class="text-xs text-mk-muted">{{ data?.categories.find(entry => entry.id === product.categoryId)?.name }} · {{ t(product.active ? 'active' : 'disabled') }}</p>
+          <strong><bdi>{{ money(product.priceMinor) }}</bdi> <small v-if="product.productType === 'weight'">{{ t('perKg') }}</small></strong>
+          <small v-if="product.stock" :class="product.stock.available <= product.stock.minimum ? 'text-mk-red' : 'text-mk-green'">
+            {{ t(product.stock.available === 0 ? 'stockEmpty' : product.stock.available <= product.stock.minimum ? 'stockLow' : 'stockAvailable') }} ·
+            {{ product.stock.available }} {{ product.productType === 'weight' ? t('gram') : product.stock.measureLabel || t('each') }}
+          </small>
+          <RouterLink v-if="product.stock && allowed('inventory.read')" :to="{ path: '/inventory', query: { product: product.id } }" class="ui-button px-3">{{ t('stockMovements') }}</RouterLink>
           <small v-if="product.costMinor !== undefined" class="text-mk-muted">{{ t('cost') }} · <bdi>{{ money(product.costMinor) }}</bdi></small>
           <button v-if="allowed('products.manage')" type="button" class="ui-button w-fit px-3" :disabled="busy" @click="open('product', product)">{{ t('edit') }}</button>
         </div>
@@ -160,9 +193,25 @@ onMounted(load)
               <option v-for="entry in data?.categories" :key="entry.id" :value="entry.id">{{ entry.name }}</option>
             </select>
           </label>
+          <label class="grid gap-1">{{ t('productType') }}
+            <select v-model="productType" class="pos-input" :disabled="busy">
+              <option value="regular">{{ t('regular') }}</option><option value="stock">{{ t('stock') }}</option><option value="weight">{{ t('weight') }}</option>
+            </select>
+          </label>
+          <template v-if="productType !== 'regular'">
+            <div class="catalog-prices">
+              <label v-if="productType !== priorType" class="grid gap-1">{{ t('stockOpening') }} ({{ t(productType === 'weight' ? 'gram' : 'each') }})
+                <input v-model.number="opening" class="pos-input" type="number" min="0" max="1000000000" :disabled="busy" />
+              </label>
+              <label class="grid gap-1">{{ t('stockMinimum') }} ({{ t(productType === 'weight' ? 'gram' : 'each') }})
+                <input v-model.number="minimum" class="pos-input" type="number" min="0" max="1000000000" :disabled="busy" />
+              </label>
+            </div>
+            <label v-if="productType === 'stock'" class="grid gap-1">{{ t('stockUnit') }}<input v-model="measureLabel" maxlength="40" class="pos-input" :disabled="busy" /></label>
+          </template>
           <div class="catalog-prices">
-            <label class="grid min-w-0 gap-1">{{ t('price') }}<input v-model="price" required inputmode="decimal" dir="ltr" class="pos-input" :disabled="busy" /></label>
-            <label class="grid min-w-0 gap-1">{{ t('cost') }}<input v-model="cost" inputmode="decimal" dir="ltr" class="pos-input" :disabled="busy" /></label>
+            <label class="grid min-w-0 gap-1">{{ t('price') }} {{ productType === 'weight' ? t('perKg') : '' }}<input v-model="price" required inputmode="decimal" dir="ltr" class="pos-input" :disabled="busy" /></label>
+            <label class="grid min-w-0 gap-1">{{ t('cost') }} {{ productType === 'weight' ? t('perKg') : '' }}<input v-model="cost" inputmode="decimal" dir="ltr" class="pos-input" :disabled="busy" /></label>
           </div>
           <label class="grid gap-1 text-sm">{{ t('productImage') }}<input type="file" accept="image/png,image/jpeg" class="pos-input" :disabled="busy" @change="selectImage" /></label>
           <div v-if="preview" class="pos-tools">

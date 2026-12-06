@@ -50,6 +50,7 @@ fn seed_sales(auth: &Auth, table_id: String, name: &str) {
             cost_minor: Some(2500),
             active: true,
             image: ImageEdit::Replace { data: picture() },
+            stock: None,
         })
         .unwrap()
         .products

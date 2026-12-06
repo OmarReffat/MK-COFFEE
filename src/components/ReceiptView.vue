@@ -19,7 +19,7 @@ defineProps<{ invoice: Invoice; width: '58' | '80' }>()
     <ul class="receipt-lines">
       <li v-for="(line, index) in invoice.lines" :key="index">
         <strong><bdi>{{ productName(line) }}</bdi></strong>
-        <div><span><bdi>{{ line.quantity }} × {{ money(line.unitPriceMinor) }}</bdi></span><bdi>{{ money(line.totalMinor) }}</bdi></div>
+        <div><span><bdi>{{ line.quantity }} {{ line.measure === 'gram' ? t('gram') : '' }} × {{ money(line.unitPriceMinor) }} {{ line.measure === 'gram' ? t('perKg') : '' }}</bdi></span><bdi>{{ money(line.totalMinor) }}</bdi></div>
       </li>
     </ul>
     <dl>

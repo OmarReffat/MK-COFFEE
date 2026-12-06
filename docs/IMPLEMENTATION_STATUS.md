@@ -101,3 +101,7 @@ Thermal layouts are presented at 58 mm and 80 mm with high-contrast output. Nati
 ## Phase 03.4 checkpoints 01–02 — Navigation and session lock
 
 Change Password is an authenticated route within the shared shell. Its dashboard link and the existing service navigation remain available. Account Settings opens the authorized settings route from the profile menu. Locking removes the active native session and keeps only the suspended account ID. The locked screen resolves the current account and roles. Unlock checks the current password and grants. Leaving the lock screen to switch accounts clears the suspended identity. The webview unmounts protected screens and retains only the intended route for an authorized unlock. Persisted orders remain available.
+
+### Checkpoints 03–06 — Shared stock and weighed sales
+
+Schema 8 extends products and the existing inventory ledger. Existing products migrate to Regular. Stock-tracked and weighed products share an inventory record. The reserved quantity is derived from persisted open order lines. Checkout records physical movements in the same transaction as payment. The Beans view uses the catalog and stock history. The cashier may select a preset weight or enter grams or kilograms. Rust prices the total line from its snapshot per-kilogram price and rounds half up to a piastre.

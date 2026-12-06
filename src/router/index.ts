@@ -8,6 +8,7 @@ import SectionView from '../views/SectionView.vue'
 import PosView from '../views/PosView.vue'
 import CatalogView from '../views/CatalogView.vue'
 import OrdersView from '../views/OrdersView.vue'
+import InventoryView from '../views/InventoryView.vue'
 import InvoicesView from '../views/InvoicesView.vue'
 import ChangePasswordView from '../views/ChangePasswordView.vue'
 import TablesView from '../views/TablesView.vue'
@@ -22,7 +23,7 @@ declare module 'vue-router' {
 
 const workspaces = new Map([
   ['/settings', AdministrationView], ['/tables', TablesView], ['/pos', PosView], ['/products', CatalogView],
-  ['/orders', OrdersView], ['/invoices', InvoicesView],
+  ['/orders', OrdersView], ['/invoices', InvoicesView], ['/inventory', InventoryView], ['/beans', CatalogView],
 ])
 
 export function createAppRouter(history: RouterHistory = createWebHashHistory()) {

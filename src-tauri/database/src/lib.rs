@@ -3,6 +3,7 @@ pub mod backup;
 pub mod catalog;
 pub mod legacy;
 pub mod pos;
+pub mod stock;
 pub mod tables;
 
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
@@ -24,6 +25,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("005_legacy.sql"),
     include_str!("006_tables.sql"),
     include_str!("007_pos.sql"),
+    include_str!("008_stock.sql"),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

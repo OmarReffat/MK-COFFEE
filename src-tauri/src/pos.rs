@@ -62,3 +62,14 @@ pub async fn print_receipt(
         webview.print().map_err(|_| AuthError::PrintUnavailable)
     }
 }
+
+#[tauri::command]
+pub async fn stock_action(
+    auth: tauri::State<'_, Arc<Auth>>,
+    request: mk_coffee_database::stock::StockAction,
+) -> Result<mk_coffee_database::stock::StockResponse, AuthError> {
+    let auth = auth.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || auth.stock_action(request))
+        .await
+        .map_err(|_| AuthError::DatabaseUnavailable)?
+}

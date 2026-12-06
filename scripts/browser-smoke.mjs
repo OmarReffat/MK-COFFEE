@@ -72,6 +72,7 @@ try {
               if (state === 'screen_locked') return { state, user, roles: ['owner'] }
               return { state, permissions, user }
             }
+            if (command === 'stock_action') return []
             if (command === 'catalog_action') return { categories, products }
             if (command === 'print_receipt') throw 'print_unavailable'
             if (command === 'pos_action') {

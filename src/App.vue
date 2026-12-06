@@ -125,7 +125,7 @@ onUnmounted(() => {
       <p role="alert">{{ t(errorMessages[errors.current.code]) }}</p>
       <button type="button" class="ui-button px-3" @click="errors.dismiss">{{ t('dismiss') }}</button>
     </div>
-    <RouterView :key="['/pos', '/invoices'].includes(router.currentRoute.value.path) ? router.currentRoute.value.fullPath : router.currentRoute.value.path" />
+    <RouterView :key="['/pos', '/invoices', '/inventory'].includes(router.currentRoute.value.path) ? router.currentRoute.value.fullPath : router.currentRoute.value.path" />
       <BackupPanel
         v-if="router.currentRoute.value.path === '/settings' && (allowed('backup.create') || allowed('backup.restore'))"
         class="mt-5" :can-create="allowed('backup.create')" :can-restore="allowed('backup.restore')"

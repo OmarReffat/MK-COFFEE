@@ -39,7 +39,7 @@ try {
     $inventoryName = [System.Windows.Automation.PropertyCondition]::new($byName, 'المخزون')
     $link = [System.Windows.Automation.PropertyCondition]::new($byType, [System.Windows.Automation.ControlType]::Hyperlink)
     $inventory = [System.Windows.Automation.AndCondition]::new($inventoryName, $link)
-    $pending = [System.Windows.Automation.PropertyCondition]::new($byName, 'هذا القسم لم يُنفّذ بعد.')
+    $pending = [System.Windows.Automation.PropertyCondition]::new($byName, 'لا توجد أرصدة مخزنية.')
 
     $checkboxType = [System.Windows.Automation.PropertyCondition]::new($byType, [System.Windows.Automation.ControlType]::CheckBox)
     $show = Wait-ForElement $window $checkboxType 'the first-run password visibility control'

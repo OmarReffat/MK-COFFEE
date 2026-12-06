@@ -50,7 +50,7 @@ describe('application shell', () => {
   it('renders and labels every planned module when navigating', async () => {
     const { get, router } = await mountApp()
 
-    for (const section of sections.filter(section => ['/inventory', '/purchases', '/expenses', '/reports'].includes(section.path))) {
+    for (const section of sections.filter(section => ['/purchases', '/expenses', '/reports'].includes(section.path))) {
       await router.push(section.path)
       expect(get('h1').textContent).toBe(t(section.title))
       expect(get('main').textContent).toContain('هذا القسم لم يُنفّذ بعد.')
@@ -119,7 +119,7 @@ it('localizes rendered content and controls document direction independently of 
   expect(document.documentElement.lang).toBe('en')
   expect(document.documentElement.dir).toBe('ltr')
   expect(get('h1').textContent).toBe('Inventory')
-  expect(get('main').textContent).toContain('This section is pending implementation.')
+  expect(get('main').textContent).toContain('Inventory')
   expect(get('nav').getAttribute('aria-label')).toBe('Primary navigation')
   expect(router.currentRoute.value.path).toBe('/inventory')
 })

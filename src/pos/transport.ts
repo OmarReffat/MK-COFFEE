@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { locale } from '../localization'
+import type { Balance, ProductType, StockConfig } from '../inventory/transport'
 import type { MessageKey } from '../localization'
 
 export type Category = { id: string; name: string; active: boolean }
@@ -7,6 +8,7 @@ export type Product = {
   id: string; name: string; translatedName: string | null; categoryId: string
   priceMinor: number; costMinor?: number; image: string | null; active: boolean
   createdAt: string; updatedAt: string
+  productType: ProductType; stock?: Balance | null
 }
 export type Catalog = { categories: Category[]; products: Product[] }
 export type ImageEdit = { type: 'keep' | 'remove' } | { type: 'replace'; data: string }
@@ -14,10 +16,10 @@ export type CatalogAction =
   | { type: 'read' | 'manage' }
   | { type: 'save_category'; id: string | null; name: string; active: boolean }
   | { type: 'delete_category' | 'delete_product'; id: string }
-  | { type: 'save_product'; id: string | null; name: string; translatedName: string | null; categoryId: string; priceMinor: number; costMinor: number | null; active: boolean; image: ImageEdit }
+  | { type: 'save_product'; id: string | null; name: string; translatedName: string | null; categoryId: string; priceMinor: number; costMinor: number | null; active: boolean; image: ImageEdit; stock?: StockConfig }
 
 export type Totals = { subtotalMinor: number; discountMinor: number; totalMinor: number }
-export type Line = { productId: string | null; name: string; translatedName: string | null; quantity: number; unitPriceMinor: number; totalMinor: number }
+export type Line = { productId: string | null; name: string; translatedName: string | null; quantity: number; unitPriceMinor: number; totalMinor: number; measure?: 'unit' | 'gram' }
 export type DiscountKind = 'none' | 'fixed' | 'percent'
 export type Method = 'cash' | 'card' | 'electronic'
 export type Order = {
@@ -44,6 +46,7 @@ export const posAction = <T>(request: PosAction) => invoke<T>('pos_action', { re
 export const printReceipt = (number: number) => invoke<void>('print_receipt', { number })
 
 const messages = new Map<unknown, MessageKey>([
+  ['invalid_stock', 'invalidStock'], ['insufficient_stock', 'insufficientStock'], ['stock_type_locked', 'stockTypeLocked'],
   ['locked', 'locked'], ['forbidden', 'forbidden'], ['invalid_catalog', 'invalidCatalog'], ['catalog_in_use', 'catalogInUse'],
   ['invalid_image', 'invalidImage'], ['product_unavailable', 'productUnavailable'], ['occupied_table', 'occupiedTable'],
   ['inactive_table', 'tableInactive'], ['order_missing', 'orderMissing'], ['order_closed', 'orderClosed'],
@@ -79,3 +82,14 @@ export function parseMinor(input: string): number | null {
 export const minorInput = (value: number) => (value / 100).toFixed(2)
 export const productName = (product: { name: string; translatedName: string | null }, language = locale.value) =>
   language === 'en' && product.translatedName ? product.translatedName : product.name
+
+export const normalizedDigits = (input: string) => input.trim().replace(/[٠-٩۰-۹]/g, digit => String(digit.charCodeAt(0) & 15)).replace(/[٫,]/g, '.')
+
+export function parseWeight(input: string, inKilograms: boolean): number | null {
+  const text = normalizedDigits(input)
+  const pattern = inKilograms ? /^\d+(?:\.\d{1,3})?$/ : /^\d+$/
+  if (!pattern.test(text)) return null
+  const [whole = '', fraction = ''] = text.split('.')
+  const grams = Number(inKilograms ? whole + fraction.padEnd(3, '0') : whole)
+  return Number.isSafeInteger(grams) && grams > 0 && grams <= 1_000_000 ? grams : null
+}

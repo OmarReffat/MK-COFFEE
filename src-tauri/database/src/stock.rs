@@ -1,0 +1,431 @@
+use crate::{
+    auth::{audit_entity, Auth, AuthError},
+    catalog::valid_text,
+};
+use rusqlite::{params, OptionalExtension, Transaction};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+pub(crate) const UNIT: i64 = 1_000_000;
+const CAP: i64 = 1_000_000_000;
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProductType {
+    Regular,
+    Stock,
+    Weight,
+}
+
+impl ProductType {
+    pub(crate) fn code(self) -> &'static str {
+        match self {
+            Self::Regular => "regular",
+            Self::Stock => "stock",
+            Self::Weight => "weight",
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StockConfig {
+    pub product_type: ProductType,
+    pub opening: i64,
+    pub minimum: i64,
+    pub measure_label: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Balance {
+    pub product_id: String,
+    pub name: String,
+    pub product_type: String,
+    pub on_hand: i64,
+    pub reserved: i64,
+    pub available: i64,
+    pub minimum: i64,
+    pub measure_label: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Movement {
+    pub id: String,
+    pub kind: String,
+    pub quantity: i64,
+    pub previous: i64,
+    pub resulting: i64,
+    pub actor: Option<String>,
+    pub reason: String,
+    pub recorded_at: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum StockAction {
+    Read,
+    Movements {
+        product_id: String,
+    },
+    Adjust {
+        product_id: String,
+        operation_id: String,
+        quantity: i64,
+        set_balance: bool,
+        reason: String,
+    },
+}
+
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum StockResponse {
+    Balances(Vec<Balance>),
+    Movements(Vec<Movement>),
+}
+
+pub(crate) fn balance(tx: &Transaction<'_>, product: &str) -> crate::Result<Option<Balance>> {
+    let result=tx.query_row(
+        "SELECT p.id,p.name,p.product_type,s.on_hand,s.minimum,s.measure_label,
+           COALESCE((SELECT SUM(i.quantity_microunits / 1000000)
+             FROM order_items i JOIN orders o ON o.id=i.order_id
+             JOIN product_variants v ON v.id=i.variant_id WHERE v.product_id=p.id AND o.status='open'),0)
+         FROM inventory_items s JOIN products p ON p.id=s.product_id WHERE p.id=?1",
+        [product],|r| {
+            let on_hand:i64=r.get(3)?;
+            let reserved:i64=r.get(6)?;
+            Ok(Balance { product_id:r.get(0)?,name:r.get(1)?,product_type:r.get(2)?,on_hand,
+                minimum:r.get(4)?,measure_label:r.get(5)?,reserved,available:on_hand-reserved })
+        },
+    ).optional()?;
+    Ok(result)
+}
+
+struct Change<'a> {
+    product: &'a str,
+    actor: &'a str,
+    delta: i64,
+    kind: &'a str,
+    reason: &'a str,
+    operation: &'a str,
+    order: Option<&'a str>,
+    invoice_line: Option<&'a str>,
+}
+
+fn record(tx: &Transaction<'_>, change: Change<'_>) -> crate::Result<()> {
+    let (id, before): (String, i64) = tx.query_row(
+        "SELECT id,on_hand FROM inventory_items WHERE product_id=?1",
+        [change.product],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let after = before
+        .checked_add(change.delta)
+        .filter(|value| (0..=CAP).contains(value))
+        .ok_or(crate::DatabaseError::OperationFailed)?;
+    tx.execute(
+        "UPDATE inventory_items SET on_hand=?1 WHERE id=?2",
+        params![after, id],
+    )?;
+    tx.execute("INSERT INTO inventory_transactions(id,inventory_item_id,invoice_item_id,quantity_delta_microunits,reason,recorded_at,
+                kind,previous_balance,resulting_balance,actor_id,order_id,operation_ref)
+                VALUES(?1,?2,?3,?4,?5,strftime('%Y-%m-%dT%H:%M:%fZ','now'),?6,?7,?8,?9,?10,?11)",
+        params![Uuid::new_v4().to_string(),id,change.invoice_line,change.delta*UNIT,change.reason,change.kind,
+            before,after,change.actor,change.order,change.operation])?;
+    Ok(())
+}
+
+pub(crate) fn consume(
+    tx: &Transaction<'_>,
+    actor: &str,
+    order: &str,
+    invoice_line: &str,
+    product: &str,
+    quantity: i64,
+) -> crate::Result<()> {
+    if let Some(current) = balance(tx, product)? {
+        if current.available < 0 || quantity > current.on_hand {
+            return Err(crate::DatabaseError::IntegrityFailure);
+        }
+        record(
+            tx,
+            Change {
+                product,
+                actor,
+                delta: -quantity,
+                kind: "sale",
+                reason: "sale",
+                operation: &format!("sale:{invoice_line}"),
+                order: Some(order),
+                invoice_line: Some(invoice_line),
+            },
+        )?;
+    }
+    Ok(())
+}
+
+pub(crate) fn configure(
+    tx: &Transaction<'_>,
+    actor: &str,
+    id: &str,
+    config: StockConfig,
+) -> crate::Result<Result<(), AuthError>> {
+    let label = config.measure_label.trim();
+    if !(0..=CAP).contains(&config.opening)
+        || !(0..=CAP).contains(&config.minimum)
+        || !valid_text(label, 40)
+    {
+        return Ok(Err(AuthError::InvalidStock));
+    }
+    let prior: String =
+        tx.query_row("SELECT product_type FROM products WHERE id=?1", [id], |r| {
+            r.get(0)
+        })?;
+    let next = config.product_type.code();
+    let previous = balance(tx, id)?;
+    if prior != next {
+        let linked:bool=tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM order_items i JOIN product_variants v ON v.id=i.variant_id WHERE v.product_id=?1
+             UNION ALL SELECT 1 FROM invoice_items i JOIN product_variants v ON v.id=i.variant_id WHERE v.product_id=?1
+             UNION ALL SELECT 1 FROM inventory_transactions m JOIN inventory_items s ON s.id=m.inventory_item_id WHERE s.product_id=?1)",
+            [id],|r|r.get(0))?;
+        if linked || previous.as_ref().is_some_and(|stock| stock.on_hand != 0) {
+            return Ok(Err(AuthError::StockTypeLocked));
+        }
+        tx.execute("DELETE FROM inventory_items WHERE product_id=?1", [id])?;
+    }
+    if prior == next && previous.is_some() && config.opening != 0 {
+        return Ok(Err(AuthError::InvalidStock));
+    }
+    tx.execute(
+        "UPDATE products SET product_type=?1 WHERE id=?2",
+        params![next, id],
+    )?;
+    let symbol = if next == "weight" { "g" } else { "each" };
+    tx.execute(
+        "UPDATE product_variants SET unit_id=(SELECT id FROM units WHERE symbol=?1) WHERE product_id=?2 AND pos_unit=1",
+        params![symbol,id],
+    )?;
+    if next == "regular" {
+        return Ok(Ok(()));
+    }
+    tx.execute(
+        "INSERT INTO inventory_items(id,unit_id,name,product_id,minimum,measure_label)
+         SELECT ?1,u.id,p.name,p.id,?2,?3 FROM products p CROSS JOIN units u WHERE p.id=?4 AND u.symbol=?5
+         ON CONFLICT(product_id) WHERE product_id IS NOT NULL DO UPDATE SET minimum=excluded.minimum,measure_label=excluded.measure_label,name=excluded.name",
+        params![Uuid::new_v4().to_string(),config.minimum,label,id,symbol],
+    )?;
+    if config.opening > 0 {
+        record(
+            tx,
+            Change {
+                product: id,
+                actor,
+                delta: config.opening,
+                kind: "opening",
+                reason: "opening",
+                operation: &Uuid::new_v4().to_string(),
+                order: None,
+                invoice_line: None,
+            },
+        )?;
+    }
+    Ok(Ok(()))
+}
+
+fn all(tx: &Transaction<'_>) -> crate::Result<Vec<Balance>> {
+    let mut query=tx.prepare("SELECT product_id FROM inventory_items WHERE product_id IS NOT NULL ORDER BY name,product_id")?;
+    let mut result = Vec::new();
+    for item in query.query_map([], |r| r.get::<_, String>(0))? {
+        if let Some(row) = balance(tx, &item?)? {
+            result.push(row);
+        }
+    }
+    Ok(result)
+}
+
+impl Auth {
+    pub fn stock_action(&self, action: StockAction) -> Result<StockResponse, AuthError> {
+        let permission = if matches!(action, StockAction::Adjust { .. }) {
+            "inventory.adjust"
+        } else {
+            "inventory.read"
+        };
+        self.authorized(&[permission],|tx,actor| {
+            match action {
+                StockAction::Read=>{},
+                StockAction::Movements{product_id}=>{
+                    let mut query=tx.prepare("SELECT m.id,m.kind,m.quantity_delta_microunits,m.previous_balance,m.resulting_balance,
+                        u.display_name,m.reason,m.recorded_at FROM inventory_transactions m JOIN inventory_items s ON s.id=m.inventory_item_id
+                        LEFT JOIN users u ON u.id=m.actor_id WHERE s.product_id=?1 AND m.kind IS NOT NULL ORDER BY m.recorded_at DESC,m.rowid DESC LIMIT 200")?;
+                    let rows=query.query_map([product_id],|r|Ok(Movement{id:r.get(0)?,kind:r.get(1)?,quantity:r.get::<_,i64>(2)?/UNIT,
+                        previous:r.get(3)?,resulting:r.get(4)?,actor:r.get(5)?,reason:r.get(6)?,recorded_at:r.get(7)?}))?
+                        .collect::<rusqlite::Result<_>>()?;
+                    return Ok(Ok(StockResponse::Movements(rows)));
+                }
+                StockAction::Adjust{product_id,operation_id,quantity,set_balance,reason}=>{
+                    let reason=reason.trim();
+                    if reason.is_empty() || !valid_text(reason,300) || Uuid::parse_str(&operation_id).is_err() || !(0..=CAP).contains(&quantity) {
+                        return Ok(Err(AuthError::InvalidStock));
+                    }
+                    let prior:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM inventory_transactions WHERE operation_ref=?1)",
+                        [&operation_id],|r|r.get(0))?;
+                    if !prior {
+                        let Some(stock)=balance(tx,&product_id)? else{return Ok(Err(AuthError::InvalidStock));};
+                        let desired=if set_balance {quantity}else{stock.on_hand+quantity};
+                        if desired<stock.reserved || desired>CAP || desired==stock.on_hand { return Ok(Err(AuthError::InvalidStock)); }
+                        let kind=if set_balance {"adjustment"}else{"addition"};
+                        record(tx,Change{product:&product_id,actor,delta:desired-stock.on_hand,kind,reason,operation:&operation_id,
+                            order:None,invoice_line:None})?;
+                        audit_entity(tx,actor,"inventory.adjusted",&product_id)?;
+                    }
+                }
+            }
+            Ok(Ok(StockResponse::Balances(all(tx)?)))
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        catalog::{CatalogAction, ImageEdit},
+        pos::{Method, PosAction, PosResponse},
+        tables::TableAction,
+        Database,
+    };
+    use std::sync::Arc;
+    fn quantities(auth: &Auth, id: &str) -> (i64, i64, i64) {
+        let StockResponse::Balances(rows) = auth.stock_action(StockAction::Read).unwrap() else {
+            panic!("stock")
+        };
+        let row = rows.iter().find(|row| row.product_id == id).unwrap();
+        (row.on_hand, row.reserved, row.available)
+    }
+    #[test]
+    fn reserves_across_tables_and_applies_mixed_sales_exactly_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Arc::new(Database::new(dir.path().to_owned()));
+        let auth = Auth::new(db.clone());
+        let password = Uuid::new_v4().to_string();
+        auth.setup("Fixture", "fixture", &password, &password)
+            .unwrap();
+        let category = auth
+            .catalog_action(CatalogAction::SaveCategory {
+                id: None,
+                name: "Fixture".into(),
+                active: true,
+            })
+            .unwrap()
+            .categories
+            .remove(0)
+            .id;
+        let product = |name: &str, kind, price, opening| {
+            auth.catalog_action(CatalogAction::SaveProduct {
+                id: None,
+                name: name.into(),
+                translated_name: None,
+                category_id: category.clone(),
+                price_minor: price,
+                cost_minor: None,
+                active: true,
+                image: ImageEdit::Keep,
+                stock: Some(StockConfig {
+                    product_type: kind,
+                    opening,
+                    minimum: 0,
+                    measure_label: String::new(),
+                }),
+            })
+            .unwrap()
+            .products
+            .into_iter()
+            .find(|p| p.name == name)
+            .unwrap()
+            .id
+        };
+        let bottle = product("Bottle", ProductType::Stock, 2500, 10);
+        let beans = product("Beans", ProductType::Weight, 80000, 2000);
+        let coffee = product("Cappuccino", ProductType::Regular, 5000, 0);
+        let tables = auth.table_action(TableAction::Read).unwrap();
+        let first = Uuid::new_v4().to_string();
+        let second = Uuid::new_v4().to_string();
+        let line = |id: &str, table: Option<&str>, revision, product: &str, quantity| {
+            auth.pos_action(PosAction::Line {
+                id: id.into(),
+                table_id: table.map(str::to_owned),
+                revision,
+                product_id: product.into(),
+                quantity,
+            })
+        };
+        line(&first, Some(&tables[0].id), 0, &bottle, 4).unwrap();
+        line(&second, Some(&tables[1].id), 0, &bottle, 5).unwrap();
+        assert_eq!(quantities(&auth, &bottle), (10, 9, 1));
+        assert!(matches!(
+            line(&Uuid::new_v4().to_string(), None, 0, &bottle, 2),
+            Err(AuthError::InsufficientStock)
+        ));
+        assert!(matches!(
+            auth.stock_action(StockAction::Adjust {
+                product_id: bottle.clone(),
+                operation_id: Uuid::new_v4().to_string(),
+                quantity: 8,
+                set_balance: true,
+                reason: "Count".into()
+            }),
+            Err(AuthError::InvalidStock)
+        ));
+        let checkout = || PosAction::Checkout {
+            id: first.clone(),
+            revision: 1,
+            method: Method::Card,
+            received_minor: None,
+        };
+        auth.pos_action(checkout()).unwrap();
+        auth.pos_action(checkout()).unwrap();
+        assert_eq!(quantities(&auth, &bottle), (6, 5, 1));
+        auth.pos_action(PosAction::Cancel {
+            id: second,
+            revision: 1,
+            reason: "Fixture".into(),
+        })
+        .unwrap();
+        assert_eq!(quantities(&auth, &bottle), (6, 0, 6));
+        let mixed = Uuid::new_v4().to_string();
+        line(&mixed, None, 0, &bottle, 2).unwrap();
+        line(&mixed, None, 1, &beans, 250).unwrap();
+        let PosResponse::Order(Some(order)) = line(&mixed, None, 2, &coffee, 1).unwrap() else {
+            panic!("order")
+        };
+        assert_eq!(order.totals.subtotal_minor, 30000);
+        let PosResponse::Invoice(invoice) = auth
+            .pos_action(PosAction::Checkout {
+                id: mixed,
+                revision: order.revision,
+                method: Method::Cash,
+                received_minor: Some(30000),
+            })
+            .unwrap()
+        else {
+            panic!("invoice")
+        };
+        assert_eq!(
+            invoice
+                .lines
+                .iter()
+                .find(|line| line.name == "Beans")
+                .unwrap()
+                .total_minor,
+            20000
+        );
+        assert_eq!(quantities(&auth, &bottle), (4, 0, 4));
+        assert_eq!(quantities(&auth, &beans), (1750, 0, 1750));
+    }
+}

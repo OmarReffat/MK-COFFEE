@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 pub(crate) const MAX_MINOR: i64 = 9_000_000_000_000;
-const UNIT: i64 = 1_000_000;
+use crate::stock::{self, UNIT};
 const MAX_LINES: usize = 250;
 const INVOICE_PAGE: i64 = 25;
 
@@ -117,6 +117,7 @@ pub struct Line {
     pub quantity: i64,
     pub unit_price_minor: i64,
     pub total_minor: i64,
+    pub measure: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -191,9 +192,15 @@ fn totals(lines: &[Line], kind: &str, value: i64) -> Result<Totals, AuthError> {
     })
 }
 
-fn line_amount(quantity: i64, price: i64) -> Result<i64, AuthError> {
-    quantity
-        .checked_mul(price)
+fn line_amount(quantity: i64, price: i64, measure: &str) -> Result<i64, AuthError> {
+    let total = i128::from(quantity) * i128::from(price);
+    let total = if measure == "gram" {
+        (total + 500) / 1000
+    } else {
+        total
+    };
+    i64::try_from(total)
+        .ok()
         .filter(|n| (0..=MAX_MINOR).contains(n))
         .ok_or(AuthError::TotalLimit)
 }
@@ -211,13 +218,14 @@ fn order(tx: &Transaction<'_>, id: &str) -> crate::Result<Result<Order, AuthErro
     let Some(mut record) = record else {
         return Ok(Err(AuthError::OrderMissing));
     };
-    let mut stmt = tx.prepare("SELECT v.product_id,i.pos_name,i.pos_translated_name,i.quantity_microunits,i.unit_price_minor
+    let mut stmt = tx.prepare("SELECT v.product_id,i.pos_name,i.pos_translated_name,i.quantity_microunits,i.unit_price_minor,i.sale_measure
         FROM order_items i JOIN product_variants v ON v.id=i.variant_id WHERE i.order_id=?1 ORDER BY i.rowid")?;
     let mut rows = stmt.query([id])?;
     while let Some(r) = rows.next()? {
         let quantity = r.get::<_, i64>(3)? / UNIT;
         let price = r.get(4)?;
-        let amount = match line_amount(quantity, price) {
+        let measure: String = r.get(5)?;
+        let amount = match line_amount(quantity, price, &measure) {
             Ok(amount) => amount,
             Err(error) => return Ok(Err(error)),
         };
@@ -228,6 +236,7 @@ fn order(tx: &Transaction<'_>, id: &str) -> crate::Result<Result<Order, AuthErro
             quantity,
             unit_price_minor: price,
             total_minor: amount,
+            measure,
         });
     }
     match totals(&record.lines, &record.discount_kind, record.discount_value) {
@@ -297,6 +306,17 @@ struct LineChange {
     quantity: i64,
 }
 
+fn line_changed(
+    tx: &Transaction<'_>,
+    id: &str,
+    product: &str,
+) -> crate::Result<Result<PosResponse, AuthError>> {
+    if stock::balance(tx, product)?.is_some_and(|balance| balance.available < 0) {
+        return Ok(Err(AuthError::InsufficientStock));
+    }
+    changed(tx, id)
+}
+
 fn set_line(
     tx: &Transaction<'_>,
     actor: &str,
@@ -309,10 +329,20 @@ fn set_line(
         product_id,
         quantity,
     } = change;
-    if !(0..=9999).contains(&quantity)
+    if !(0..=1_000_000).contains(&quantity)
         || Uuid::parse_str(&id).is_err()
         || Uuid::parse_str(&product_id).is_err()
     {
+        return Ok(Err(AuthError::InvalidQuantity));
+    }
+    let product_type: Option<String> = tx
+        .query_row(
+            "SELECT product_type FROM products WHERE id=?1",
+            [&product_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if quantity > 9999 && product_type.as_deref() != Some("weight") {
         return Ok(Err(AuthError::InvalidQuantity));
     }
     match open_order(tx, &id, revision)? {
@@ -334,7 +364,7 @@ fn set_line(
                     )? { return Ok(Err(AuthError::ProductUnavailable)); }
                     tx.execute("UPDATE order_items SET quantity_microunits=?1 WHERE order_id=?2 AND variant_id IN (SELECT id FROM product_variants WHERE product_id=?3 AND pos_unit=1)",params![quantity*UNIT,id,product_id])?;
                 }
-                return changed(tx, &id);
+                return line_changed(tx, &id, &product_id);
             }
             if current.lines.len() >= MAX_LINES || quantity == 0 {
                 return Ok(Err(AuthError::InvalidQuantity));
@@ -355,8 +385,8 @@ fn set_line(
         Err(error) => return Ok(Err(error)),
     }
     let added = tx.execute(
-        "INSERT INTO order_items(id,order_id,variant_id,quantity_microunits,unit_price_minor,pos_name,pos_translated_name,pos_unit_cost)
-         SELECT ?1,?2,v.id,?3,v.price_minor,p.name,p.translated_name,p.cost_minor
+        "INSERT INTO order_items(id,order_id,variant_id,quantity_microunits,unit_price_minor,pos_name,pos_translated_name,pos_unit_cost,sale_measure)
+         SELECT ?1,?2,v.id,?3,v.price_minor,p.name,p.translated_name,p.cost_minor,CASE WHEN p.product_type='weight' THEN 'gram' ELSE 'unit' END
          FROM product_variants v JOIN products p ON p.id=v.product_id JOIN product_categories c ON c.id=p.category_id
          WHERE p.id=?4 AND v.pos_unit=1 AND p.active=1 AND c.active=1",
         params![Uuid::new_v4().to_string(),id,quantity*UNIT,product_id],
@@ -364,7 +394,7 @@ fn set_line(
     if added == 0 {
         return Ok(Err(AuthError::ProductUnavailable));
     }
-    changed(tx, &id)
+    line_changed(tx, &id, &product_id)
 }
 
 const INVOICE_SELECT: &str =
@@ -406,7 +436,7 @@ fn invoice(tx: &Transaction<'_>, number: i64) -> crate::Result<Result<Invoice, A
         return Ok(Err(AuthError::OrderMissing));
     };
     let mut query = tx.prepare(
-        "SELECT name_snapshot,translated_snapshot,quantity_microunits,unit_price_minor,total_minor
+        "SELECT name_snapshot,translated_snapshot,quantity_microunits,unit_price_minor,total_minor,sale_measure
          FROM invoice_items WHERE invoice_id=?1 ORDER BY rowid",
     )?;
     result.lines = query
@@ -418,6 +448,7 @@ fn invoice(tx: &Transaction<'_>, number: i64) -> crate::Result<Result<Invoice, A
                 quantity: r.get::<_, i64>(2)? / UNIT,
                 unit_price_minor: r.get(3)?,
                 total_minor: r.get(4)?,
+                measure: r.get(5)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -477,17 +508,28 @@ fn checkout(
         VALUES(?1,?2,?3,?4,strftime('%Y-%m-%dT%H:%M:%fZ','now'),?5,?6,1)",
         params![Uuid::new_v4().to_string(),invoice_id,due,method.code(),received,change])?;
     let mut source = tx.prepare(
-        "SELECT variant_id,pos_name,pos_translated_name,quantity_microunits,unit_price_minor,pos_unit_cost
-         FROM order_items WHERE order_id=?1 ORDER BY rowid")?;
+        "SELECT i.variant_id,i.pos_name,i.pos_translated_name,i.quantity_microunits,i.unit_price_minor,i.pos_unit_cost,i.sale_measure,v.product_id
+         FROM order_items i JOIN product_variants v ON v.id=i.variant_id WHERE i.order_id=?1 ORDER BY i.rowid")?;
     let mut rows = source.query([id])?;
     while let Some(r) = rows.next()? {
         let quantity = r.get::<_, i64>(3)?;
         let price = r.get::<_, i64>(4)?;
-        let total = (quantity / UNIT) * price;
+        let measure: String = r.get(6)?;
+        let total = line_amount(quantity / UNIT, price, &measure)
+            .map_err(|_| crate::DatabaseError::IntegrityFailure)?;
+        let line_id = Uuid::new_v4().to_string();
         tx.execute("INSERT INTO invoice_items(id,invoice_id,variant_id,name_snapshot,translated_snapshot,unit_snapshot,
-            quantity_microunits,unit_price_minor,total_minor,historical_cost_minor) VALUES(?1,?2,?3,?4,?5,'each',?6,?7,?8,?9)",
-            params![Uuid::new_v4().to_string(),invoice_id,r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,Option<String>>(2)?,
-                quantity,price,total,r.get::<_,Option<i64>>(5)?])?;
+            quantity_microunits,unit_price_minor,total_minor,historical_cost_minor,sale_measure) VALUES(?1,?2,?3,?4,?5,?10,?6,?7,?8,?9,?11)",
+            params![line_id,invoice_id,r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,Option<String>>(2)?,
+                quantity,price,total,r.get::<_,Option<i64>>(5)?,if measure=="gram"{"g"}else{"each"},measure])?;
+        stock::consume(
+            tx,
+            actor,
+            id,
+            &line_id,
+            &r.get::<_, String>(7)?,
+            quantity / UNIT,
+        )?;
     }
     tx.execute(
         "UPDATE orders SET status='completed',revision=revision+1 WHERE id=?1",
@@ -717,6 +759,7 @@ mod tests {
             cost_minor: Some(100),
             active: true,
             image: ImageEdit::Replace { data: image() },
+            stock: None,
         })
         .unwrap()
         .products
@@ -855,6 +898,7 @@ mod tests {
             cost_minor: None,
             active: false,
             image: ImageEdit::Keep,
+            stock: None,
         })
         .unwrap();
         auth.table_action(TableAction::Save {
@@ -962,7 +1006,7 @@ mod tests {
             .unwrap(),
         );
         assert_eq!(order.totals.discount_minor, 51);
-        assert!(line_amount(9999, MAX_MINOR).is_err());
+        assert!(line_amount(9999, MAX_MINOR, "unit").is_err());
         db.transaction(|tx| {
             tx.execute_batch("CREATE TRIGGER reject_payment BEFORE INSERT ON payments BEGIN SELECT RAISE(ABORT,'fixture'); END;")?;
             Ok(())
@@ -1057,6 +1101,7 @@ mod tests {
                 image: ImageEdit::Replace {
                     data: "data:image/png;base64,AAAA".into()
                 },
+                stock: None,
             }),
             Err(AuthError::InvalidImage)
         ));

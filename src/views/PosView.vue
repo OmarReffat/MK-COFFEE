@@ -6,8 +6,8 @@ import { canAccess } from '../auth/permissions'
 import OrderTotals from '../components/OrderTotals.vue'
 import ProductTile from '../components/ProductTile.vue'
 import { t } from '../localization'
-import { catalogAction, minorInput, money, parseMinor, posAction, productName } from '../pos/transport'
-import type { Catalog, DiscountKind, Invoice, Method, Order, PosAction } from '../pos/transport'
+import { catalogAction, minorInput, money, parseMinor, parseWeight, posAction, productName } from '../pos/transport'
+import type { Catalog, DiscountKind, Invoice, Line, Method, Order, PosAction, Product } from '../pos/transport'
 import { useRequest } from '../pos/useRequest'
 import { requestTables } from '../tables/transport'
 
@@ -30,6 +30,44 @@ const search = ref('')
 const checkoutDialog = ref<HTMLDialogElement>()
 const discountDialog = ref<HTMLDialogElement>()
 const cancelDialog = ref<HTMLDialogElement>()
+const weightDialog = ref<HTMLDialogElement>()
+const weighProduct = ref<Product>()
+const weighLine = ref<Line>()
+const inKilograms = ref(false)
+const weightInput = ref('')
+const quickWeights = [50, 100, 125, 250, 500, 1000]
+const weight = computed(() => parseWeight(weightInput.value, inKilograms.value))
+const reservedWeight = computed(() => weighLine.value?.quantity ?? 0)
+const weightAvailable = computed(() => (weighProduct.value?.stock?.available ?? 0) + reservedWeight.value)
+const weightPrice = computed(() => weighLine.value?.unitPriceMinor ?? weighProduct.value?.priceMinor ?? 0)
+const weightTotal = computed(() => weight.value === null ? null : Number((BigInt(weight.value) * BigInt(weightPrice.value) + 500n) / 1000n))
+
+function selectProduct(product: Product) {
+  const line = current.value?.lines.find(line => line.productId === product.id)
+  if (product.productType === 'weight') {
+    if (busy.value) return
+    error.value = undefined
+    weighProduct.value = product
+    weighLine.value = line
+    inKilograms.value = false
+    weightInput.value = line ? String(line.quantity) : ''
+    weightDialog.value?.showModal()
+    return
+  }
+  changeLine(product.id, (line?.quantity ?? 0) + 1)
+}
+
+function editWeight(line: Line) {
+  const product = catalog.value?.products.find(product => product.id === line.productId)
+  if (product) selectProduct(product)
+}
+
+function setWeight() {
+  if (!weighProduct.value || weight.value === null) { error.value = 'invalidQuantity'; return }
+  if (weight.value > weightAvailable.value) { error.value = 'insufficientStock'; return }
+  changeLine(weighProduct.value.id, weight.value, () => weightDialog.value?.close())
+}
+
 const method = ref<Method>('cash')
 const cash = ref('')
 const discountKind = ref<DiscountKind>('none')
@@ -61,7 +99,7 @@ function load() {
   })
 }
 
-function changeLine(productId: string, quantity: number) {
+function changeLine(productId: string, quantity: number, done?: () => void) {
   if (!loaded.value) return
   const request: PosAction = {
     type: 'line', id: current.value?.id ?? draftId, tableId: activeTable.value,
@@ -69,8 +107,11 @@ function changeLine(productId: string, quantity: number) {
   }
   void run(() => posAction<Order>(request), order => {
     current.value = order
+    done?.()
     if (!order.tableId && !requestedOrder) {
       void router.replace({ path: '/pos', query: { order: order.id } })
+    } else {
+      void catalogAction({ type: 'read' }).then(result => { catalog.value = result }).catch(() => {})
     }
   })
 }
@@ -178,8 +219,8 @@ onMounted(load)
           <button v-for="item in catalog?.categories" :key="item.id" type="button" class="pos-filter" :aria-pressed="category === item.id" @click="category = item.id">{{ item.name }}</button>
         </div>
         <div v-if="products.length" class="pos-products">
-          <ProductTile v-for="product in products" :key="product.id" :product="product" :disabled="busy"
-            @click="changeLine(product.id, (current?.lines.find(line => line.productId === product.id)?.quantity ?? 0) + 1)" />
+          <ProductTile v-for="product in products" :key="product.id" :product="product"  :disabled="busy || (product.stock?.available === 0 && (product.productType !== 'weight' || !current?.lines.some(line => line.productId === product.id)))"
+            @click="selectProduct(product)" />
         </div>
         <p v-else class="surface p-4 text-mk-muted">{{ t('noProducts') }}</p>
       </div>
@@ -194,15 +235,21 @@ onMounted(load)
               <li v-for="line in current.lines" :key="line.productId ?? line.name">
                 <div class="min-w-0">
                   <strong class="block break-words"><bdi>{{ productName(line) }}</bdi></strong>
-                  <span class="text-sm text-mk-muted"><bdi>{{ money(line.unitPriceMinor) }}</bdi></span>
+                  <span class="text-sm text-mk-muted"><bdi>{{ money(line.unitPriceMinor) }}</bdi> {{ line.measure === 'gram' ? t('perKg') : '' }}</span>
                   <strong class="block text-sm"><bdi>{{ money(line.totalMinor) }}</bdi></strong>
                 </div>
                 <div v-if="line.productId" class="pos-quantity">
+                  <template v-if="line.measure === 'gram'">
+                    <bdi>{{ line.quantity }} {{ t('gram') }}</bdi>
+                    <button v-if="catalog?.products.some(product => product.id === line.productId)" type="button" class="ui-button px-2" :disabled="busy" @click="editWeight(line)">{{ t('updateWeight') }}</button>
+                  </template>
+                  <template v-else>
                   <button type="button" class="ui-button size-11" :aria-label="t('decreaseQuantity') + ' ' + productName(line)" :disabled="busy"
                     @click="changeLine(line.productId, line.quantity - 1)"><Minus :size="16" aria-hidden="true" /></button>
                   <bdi>{{ line.quantity }}</bdi>
                   <button type="button" class="ui-button size-11" :aria-label="t('increaseQuantity') + ' ' + productName(line)" :disabled="busy"
                     @click="changeLine(line.productId, line.quantity + 1)"><Plus :size="16" aria-hidden="true" /></button>
+                  </template>
                   <button type="button" class="ui-button size-11 text-mk-red" :aria-label="t('removeItem') + ' ' + productName(line)" :disabled="busy"
                     @click="changeLine(line.productId, 0)"><Trash2 :size="16" aria-hidden="true" /></button>
                 </div>
@@ -223,6 +270,28 @@ onMounted(load)
       </div>
     </div>
 
+    <dialog ref="weightDialog" class="surface table-dialog" aria-labelledby="weight-title">
+      <form v-if="weighProduct" class="pos-form" @submit.prevent="setWeight">
+        <h2 id="weight-title" class="text-xl font-black">{{ t('selectWeight') }} · {{ productName(weighProduct) }}</h2>
+        <p>{{ t('stockAvailable') }} · <bdi>{{ weightAvailable }} {{ t('gram') }}</bdi> · <bdi>{{ money(weightPrice) }}</bdi> {{ t('perKg') }}</p>
+        <div class="pos-tools">
+          <button v-for="size in quickWeights" :key="size" type="button" class="pos-filter" :disabled="busy || size > weightAvailable"
+            @click="inKilograms = false; weightInput = String(size); error = undefined">{{ size }} {{ t('gram') }}</button>
+        </div>
+        <div class="catalog-prices">
+          <label>{{ t('weightEntry') }}<input v-model="weightInput" autofocus inputmode="decimal" dir="ltr" class="pos-input" :disabled="busy" @input="error = undefined" /></label>
+          <label>{{ t('weightUnit') }}<select v-model="inKilograms" class="pos-input" :disabled="busy" @change="weightInput = ''; error = undefined">
+            <option :value="false">{{ t('gram') }}</option><option :value="true">{{ t('kilogram') }}</option>
+          </select></label>
+        </div>
+        <p v-if="weightTotal !== null" class="pos-total">{{ t('finalTotal') }} · <bdi>{{ money(weightTotal) }}</bdi></p>
+        <p v-if="error" role="alert" class="text-mk-red">{{ t(error) }}</p>
+        <div class="pos-tools">
+          <button class="ui-primary px-4" :disabled="busy">{{ t(weighLine ? 'updateWeight' : 'addToOrder') }}</button>
+          <button type="button" class="ui-button px-4" :disabled="busy" @click="weightDialog?.close()">{{ t('dismiss') }}</button>
+        </div>
+      </form>
+    </dialog>
     <dialog ref="checkoutDialog" class="surface table-dialog" aria-labelledby="checkout-title">
       <form v-if="current" class="pos-form" @submit.prevent="complete">
         <h2 id="checkout-title" class="text-xl font-black">{{ t('checkout') }}</h2>
