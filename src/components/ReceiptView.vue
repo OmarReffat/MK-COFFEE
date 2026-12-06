@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../localization'
-import { invoiceStatusMessage, money, productName, timestamp } from '../pos/transport'
+import { invoiceStatusMessage, money, productName, saleQuantity, timestamp } from '../pos/transport'
 import type { Invoice } from '../pos/transport'
 
 defineProps<{ invoice: Invoice; width: '58' | '80' }>()
@@ -20,7 +20,7 @@ defineProps<{ invoice: Invoice; width: '58' | '80' }>()
     <ul class="receipt-lines">
       <li v-for="(line, index) in invoice.lines" :key="index">
         <strong><bdi>{{ productName(line) }}</bdi></strong>
-        <div><span><bdi>{{ line.quantity }} {{ line.measure === 'gram' ? t('gram') : '' }} × {{ money(line.unitPriceMinor) }} {{ line.measure === 'gram' ? t('perKg') : '' }}</bdi></span><bdi>{{ money(line.totalMinor) }}</bdi></div>
+        <div><span><bdi>{{ saleQuantity(line) }} × {{ money(line.unitPriceMinor) }} {{ line.measure === 'gram' ? t('perKg') : '' }}</bdi></span><bdi>{{ money(line.totalMinor) }}</bdi></div>
       </li>
     </ul>
     <dl>

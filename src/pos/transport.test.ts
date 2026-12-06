@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseMinor } from './transport'
+import { parseMinor, parseWeight } from './transport'
 
 describe('amount entry', () => {
   it('reads Western, Arabic and Persian decimal forms as integers', () => {
@@ -14,5 +14,20 @@ describe('amount entry', () => {
       expect(parseMinor(value)).toBeNull()
     }
     expect(parseMinor('90000000000.00')).toBe(9_000_000_000_000)
+  })
+})
+
+describe('weight entry', () => {
+  it('converts grams and localized kilograms to exact integer grams', () => {
+    expect(parseWeight('250', false)).toBe(250)
+    expect(parseWeight('٠٫٢٥٠', true)).toBe(250)
+    expect(parseWeight('۱٫۱۲۵', true)).toBe(1125)
+  })
+
+  it('rejects fractional grams, nonpositive, and out-of-range weights', () => {
+    expect(parseWeight('1.5', false)).toBeNull()
+    expect(parseWeight('0.0005', true)).toBeNull()
+    expect(parseWeight('0', false)).toBeNull()
+    expect(parseWeight('1000.001', true)).toBeNull()
   })
 })

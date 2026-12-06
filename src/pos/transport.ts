@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
-import { locale } from '../localization'
+import { locale, t } from '../localization'
 import type { Balance, ProductType, StockConfig } from '../inventory/transport'
 import type { MessageKey } from '../localization'
 
@@ -106,3 +106,9 @@ export const invoiceAdmin = <T>(request: InvoiceAdminAction, password?: string) 
 export const netSales = () => invoke<number>('net_sales')
 export const invoiceStatusMessage = (status?: InvoiceStatus): MessageKey =>
   status === 'deleted' ? 'invoiceDeleted' : status === 'cancelled' ? 'invoiceCancelled' : 'invoicePaid'
+
+export function saleQuantity(line: Pick<Line, 'quantity' | 'measure'>) {
+  if (line.measure !== 'gram') return String(line.quantity)
+  if (line.quantity < 1000) return line.quantity + ' ' + t('gram')
+  return new Intl.NumberFormat(locale.value, { maximumFractionDigits: 3 }).format(line.quantity / 1000) + ' ' + t('kilogram')
+}

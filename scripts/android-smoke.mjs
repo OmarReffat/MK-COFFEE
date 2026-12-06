@@ -161,6 +161,9 @@ try {
     process.stdout.write('Android emulator image has no print spooler; system print UI was not exercised\n')
   }
   await verifyNativeStock(evaluate, password)
+  process.stdout.write('Android verified weighted checkout, stock reversal, session gating, and demo isolation\n')
+  await send('Page.reload', { ignoreCache: true })
+  await until(() => evaluate("Boolean(document.querySelector('.app-layout'))"), 'the authenticated shell after profile changes')
   await evaluate("location.hash = '#/beans'")
   await until(() => evaluate("Boolean(document.querySelector('.catalog-card'))"), 'the native beans catalog')
   capture('android-beans')
