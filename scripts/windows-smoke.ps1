@@ -101,6 +101,10 @@ try {
         $control = NamedControl ([System.Windows.Automation.ControlType]::CheckBox) $name
         $control.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
     }
+    function AssertStockState([string]$state) {
+        python scripts/windows-stock-assertions.py $state
+        if ($LASTEXITCODE -ne 0) { throw "Packaged Windows stock and accounting assertion failed for $state" }
+    }
     function CaptureWindow([string]$name) {
         if (-not $env:MK_NATIVE_SCREENSHOT_DIR) { return }
         [void](New-Item -ItemType Directory -Force $env:MK_NATIVE_SCREENSHOT_DIR)
@@ -173,6 +177,7 @@ try {
     TapLink 'المخزون'
     $tracked = [System.Windows.Automation.PropertyCondition]::new($byName, 'Synthetic bottles')
     Wait-ForElement $window $tracked 'reserved inventory' | Out-Null
+    AssertStockState 'reserved'
     CaptureWindow 'windows-reservation'
     TapLink 'الطاولات'
     TapLink 'ترابيزة 1'
@@ -206,6 +211,7 @@ try {
     TextField 'المبلغ المستلم' '300'
     TapButton 'تأكيد الدفع'
     NamedControl ([System.Windows.Automation.ControlType]::Button) 'طباعة أو حفظ PDF' | Out-Null
+    AssertStockState 'paid'
     CaptureWindow 'windows-receipt'
     # Reopen the invoice from history before reversing its financial and inventory effects.
     TapLink 'الفواتير'
@@ -229,6 +235,28 @@ try {
     TapButton 'تأكيد الإجراء'
     $deleted = [System.Windows.Automation.PropertyCondition]::new($byName, 'محذوفة')
     Wait-ForElement $window $deleted 'deleted receipt' | Out-Null
+    AssertStockState 'deleted'
+    TapLink 'الفواتير'
+    $noMatch = [System.Windows.Automation.PropertyCondition]::new($byName, 'لا توجد فواتير مطابقة.')
+    Wait-ForElement $window $noMatch 'empty normal history after deletion' | Out-Null
+    TapLink 'الفواتير المحذوفة'
+    $archived = $null
+    $deadline = (Get-Date).AddSeconds(30)
+    do {
+        foreach ($entry in $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $link)) {
+            if ($entry.Current.Name -like '*#1*') { $archived = $entry; break }
+        }
+        if ($null -eq $archived) { Start-Sleep -Milliseconds 250 }
+    } until ($null -ne $archived -or (Get-Date) -ge $deadline)
+    if ($null -eq $archived) { throw 'Could not find the deleted invoice in the Owner archive' }
+    TapLink 'الطاولات'
+    TapLink 'ترابيزة 1'
+    ClickElement (ProductTile 'Synthetic coffee')
+    TapButton 'إتمام الدفع'
+    TextField 'المبلغ المستلم' '50'
+    TapButton 'تأكيد الدفع'
+    NamedControl ([System.Windows.Automation.ControlType]::Button) 'طباعة أو حفظ PDF' | Out-Null
+    AssertStockState 'next'
     Write-Output 'Windows packaged POS saved and reopened a mixed order across lock and restart, checked out, and archived a paid invoice'
     Write-Output 'Windows WebView2 rendered and navigated with external proxy traffic blocked'
 } finally {

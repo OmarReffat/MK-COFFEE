@@ -71,6 +71,7 @@ jobs:
           MK_NATIVE_SCREENSHOT_DIR: ${{ runner.temp }}/mk-windows-screens
         run: ./scripts/windows-smoke.ps1
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: ${{ !cancelled() }}
         with:
           name: mk-coffee-windows-screenshots
           path: ${{ runner.temp }}/mk-windows-screens
@@ -222,6 +223,7 @@ jobs:
           path: portability/android.mkb
           if-no-files-found: error
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: ${{ !cancelled() }}
         with:
           name: mk-coffee-android-screenshots
           path: ${{ runner.temp }}/mk-android-screens

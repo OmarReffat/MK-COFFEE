@@ -113,3 +113,11 @@ Schema 9 records paid, cancelled and deleted invoice states and creates an appen
 ### Checkpoint 08 — Isolated demo mode
 
 The Settings action requires the Owner password and creates an isolated temporary SQLite database. It seeds 50 products, five open orders, 50 issued invoices, and stock and administration events through the same native sales commands. Demo actions never act on the production connection. Backup, restore and legacy import operate only in the production profile. Repeated entry into an active demo does not reseed data. Removal drops the demo database and returns to production sign-in.
+
+### Checkpoints 09–14 — Compatibility and verification
+
+Migrations 8 and 9 are additive. A synthetic Phase 03.3 schema 7 backup was restored locally and upgraded to schema 9. It retained the regular product, open order, and invoice without introducing stock for the legacy sale. The hosted portability fixture covers a mixed order, reservations, issued and deleted receipts, and the financial and stock movements after restoration. SQLite and portable backups remain plaintext.
+
+ESLint, strict TypeScript, the Vite production build, nine Vitest tests, Rust formatting, Clippy, and 25 database tests passed. Offline Chromium smoke covered 320, 390 and 1440 px in Arabic and English and both themes. The screenshot artifact includes product and bean catalogs, weight input, stock movements, invoice administration, demo controls and both receipt formats.
+
+The [hosted workflow](https://github.com/OmarReffat/MK-COFFEE/actions/workflows/foundation.yml) builds the NSIS installer and both Android profiles, then runs Windows UI Automation, Android offline emulator checks, and cross-platform backup restoration. The signed debug APK is intended for testing. Physical device, clean NSIS installation, and physical thermal printer verification are pending.

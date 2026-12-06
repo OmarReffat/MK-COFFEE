@@ -171,8 +171,19 @@ try {
   await until(() => evaluate("Boolean(document.querySelector('main .table-grid'))"), 'the native inventory cards')
   capture('android-inventory')
   const origin = await evaluate('location.origin')
+  // Tauri uses a local channel fetch for responses too large for direct evaluation.
+  const channelFetch = await evaluate("window.__TAURI_INTERNALS__.convertFileSrc('plugin:__TAURI_CHANNEL__|fetch', 'ipc')")
+  const allowedRequests = [
+    'auth_action', 'table_action', 'catalog_action', 'pos_action', 'print_receipt',
+    'stock_action', 'invoice_admin_action', 'net_sales', 'demo_status', 'demo_action',
+  ]
   assert.ok(requests.length > 0, 'Expected WebView resource requests')
-  assert.ok(requests.every((url) => url.startsWith(origin + '/') || url.startsWith('data:') || /^(?:ipc:\/\/localhost|http:\/\/ipc\.localhost)\/(?:auth_action|table_action|catalog_action|pos_action|print_receipt|stock_action|invoice_admin_action|net_sales|demo_status|demo_action)(?:[?#]|$)/.test(url)))
+  const unexpected = requests.filter(url => {
+    if (url.startsWith(origin + '/') || url.startsWith('data:') || url === channelFetch) return false
+    const ipc = /^(?:ipc:\/\/localhost|http:\/\/ipc\.localhost)\/([\w]+)(?:[?#]|$)/.exec(url)
+    return !ipc || !allowedRequests.includes(ipc[1])
+  })
+  assert.equal(unexpected.length, 0, 'Expected only local WebView resources and explicitly allowed Tauri IPC calls')
   process.stdout.write('Android debug APK installed and started in airplane mode; hardware Back and local resources verified\n')
 } finally {
   socket?.close()
