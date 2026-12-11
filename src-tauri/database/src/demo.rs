@@ -190,6 +190,14 @@ fn shop_demo(auth: &Auth, tea: &str, coffee: &str) -> Result<(), AuthError> {
         json!({"type":"purchase","id":Uuid::new_v4().to_string(),"date":old,"supplier":"توريدات التجربة · Demo Supplies",
         "reference":"DEMO-001","method":"cash","notes":"","lines":lines}),
     )?;
+    finance(
+        auth,
+        json!({"type":"purchase","id":Uuid::new_v4().to_string(),"date":today,"supplier":"توريدات التجربة · Demo Supplies",
+        "reference":"DEMO-002","method":"card","notes":"","lines":[
+            {"itemId":ids[0],"quantity":1,"unit":"box","packageSize":100,"total":4500},
+            {"itemId":ids[2],"quantity":2,"unit":"l","packageSize":1,"total":3600}
+        ]}),
+    )?;
     let expenses = finance(
         auth,
         json!({"type":"expenses","from":old,"to":today,"search":"","category":""}),
