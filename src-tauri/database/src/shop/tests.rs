@@ -553,6 +553,44 @@ fn monthly_charges_snapshot_cost_and_cash_is_settlement_only() {
     assert_eq!(statement["consumption"], 35000);
     assert_eq!(statement["payments"], 10000);
     assert_eq!(statement["outstanding"], 25000);
+    finance(&auth,json!({"type":"purchase","id":Uuid::new_v4().to_string(),"date":today,"supplier":"","reference":"","method":"card","notes":"",
+        "lines":[{"itemId":pepsi,"quantity":10,"unit":"each","packageSize":1,"total":29000}]})).unwrap();
+    let recalculated =
+        monthly(json!({"type":"statement","userId":user,"month":&today[..7]})).unwrap();
+    assert_eq!(recalculated["consumption"], 35000);
+    let next: String = auth
+        .db
+        .transaction(|tx| {
+            Ok(tx.query_row(
+                "SELECT strftime('%Y-%m','now','localtime','start of month','+1 month')",
+                [],
+                |r| r.get(0),
+            )?)
+        })
+        .unwrap();
+    let carry = monthly(json!({"type":"statement","userId":user,"month":next})).unwrap();
+    assert_eq!(carry["opening"], 25000);
+    assert_eq!(carry["consumption"], 0);
+    assert_eq!(carry["outstanding"], 25000);
+    let uncosted = product(
+        &auth,
+        &category,
+        "No cost",
+        ProductType::Regular,
+        0,
+        1000,
+        None,
+    );
+    let order = Uuid::new_v4().to_string();
+    let revision = change_line(&auth, &order, None, 0, &uncosted, 1).unwrap();
+    assert!(matches!(
+        auth.pos_action(PosAction::MonthlyCheckout {
+            id: order,
+            revision,
+            user_id: user
+        }),
+        Err(AuthError::MissingCost)
+    ));
     assert_eq!(auth.net_sales().unwrap(), 0);
 }
 

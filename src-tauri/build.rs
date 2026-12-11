@@ -36,6 +36,7 @@ fn main() {
             "catalog_action",
             "pos_action",
             "print_receipt",
+            "print_monthly_statement",
             "stock_action",
             "shop_action",
             "shop_export",

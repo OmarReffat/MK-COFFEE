@@ -142,4 +142,4 @@ Generated two schema 11 production-profile starter backups from the supplied caf
 
 The product editor can create dedicated stock or use an existing inventory item's balance. Schema 12 preserves existing direct links and adds shared links and catalog archival. The Owner can inspect dependencies, archive records with history, restore them, and reconcile duplicate stock using an explicitly counted balance. Schema 13 adds authorized staff consumption at snapshotted cost and separately recorded settlements. Monthly consumption is excluded from retail sales, and only cash settlements increase the till.
 
-Native package and restore results are tracked by the Phase 04.1 delivery workflow. Monthly statements support CSV export and browser printing. Native print behavior must be verified separately.
+Native package and restore results are tracked by the Phase 04.1 delivery workflow. Monthly statements support CSV export and use the native receipt printing path after checking statement access. Physical printer and Android print service behavior must be verified separately.

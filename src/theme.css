@@ -375,4 +375,9 @@ input[type="checkbox"] { accent-color: #9c672e; inline-size: 1rem; block-size: 1
 @media print {
   body:has(.monthly-statement) :is(.shell-rail,.shell-header,.mobile-dock,.monthly-controls,.skip-link) { display:none !important; }
   body:has(.monthly-statement) { color:#000; background:#fff; }
+  body:has(.monthly-statement) :is(.app-layout,.workspace-content,.pos-workspace) {
+    display:block; min-block-size:0; margin:0; padding:0;
+  }
+  .monthly-statement :is(.surface,.shop-table) { color:#000; background:#fff; overflow:visible; }
+  .monthly-statement tr { break-inside:avoid; }
 }

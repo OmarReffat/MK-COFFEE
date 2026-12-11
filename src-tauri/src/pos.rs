@@ -48,6 +48,29 @@ pub async fn print_receipt(
     tauri::async_runtime::spawn_blocking(move || auth.pos_action(PosAction::Invoice { number }))
         .await
         .map_err(|_| AuthError::DatabaseUnavailable)??;
+    print_webview(webview).await
+}
+
+#[tauri::command]
+pub async fn print_monthly_statement(
+    webview: tauri::Webview,
+    auth: tauri::State<'_, Profiles>,
+    month: String,
+    user_id: Option<String>,
+) -> Result<(), AuthError> {
+    use mk_coffee_database::shop::{MonthlyRequest, ShopAction};
+    let auth = auth.current()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        auth.shop_action(ShopAction::Monthly {
+            request: MonthlyRequest::Statement { user_id, month },
+        })
+    })
+    .await
+    .map_err(|_| AuthError::DatabaseUnavailable)??;
+    print_webview(webview).await
+}
+
+async fn print_webview(webview: tauri::Webview) -> Result<(), AuthError> {
     #[cfg(target_os = "android")]
     {
         use tauri::Manager;

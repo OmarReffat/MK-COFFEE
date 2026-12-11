@@ -14,6 +14,7 @@ mod finance;
 pub(crate) mod monthly;
 pub use archive::ArchiveRequest;
 pub use finance::FinanceRequest;
+pub use monthly::MonthlyRequest;
 
 type Reply = Result<std::result::Result<Value, AuthError>>;
 const COST_SCALE: i64 = 1_000_000;

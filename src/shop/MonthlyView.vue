@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { inject, onMounted, ref } from 'vue'
+import { invoke } from '@tauri-apps/api/core'
 import { useRoute } from 'vue-router'
 import { canAccess } from '../auth/permissions'
 import { t } from '../localization'
@@ -19,6 +20,7 @@ const users = ref<User[]>([])
 const selection = ref(typeof route.query.user === 'string' ? route.query.user : '')
 const month = ref(businessDate().slice(0,7))
 const statement = ref<Statement>()
+const statementUser = ref<string|null>(null)
 const amount = ref('')
 const method = ref<Method>('cash')
 let settlementId = crypto.randomUUID()
@@ -30,7 +32,7 @@ function load() {
   const record = users.value.find(user => user.id === userId)
   enabled.value = record?.enabled ?? false
   canCharge.value = record?.canCharge ?? false
-  void run(() => monthly<Statement>({type:'statement',month:month.value,userId}),value=> {statement.value=value})
+  void run(() => monthly<Statement>({type:'statement',month:month.value,userId}),value=> {statement.value=value;statementUser.value=userId})
 }
 async function changeSettings() {
   await run(() => monthly({type:'enable', userId:selection.value,enabled:enabled.value,canCharge:canCharge.value}),()=>{
@@ -58,7 +60,11 @@ function csv() {
     [t('dateShop'),t('paymentMethod'),t('shopTotal')],...d.settlements.map(row=>[row.date,t(row.method),row.amount/100]),
   ]),()=>{})
 }
-function print() { window.print() }
+function print() {
+  if (!statement.value) return
+  const month = statement.value.month
+  void run(() => invoke('print_monthly_statement', {month,userId:statementUser.value}),()=>{})
+}
 onMounted(async()=>{
   if(allowed('cash.manage')) await run(()=>monthly<User[]>({type:'users'}),result=>{users.value=result})
   load()
