@@ -121,3 +121,11 @@ Migrations 8 and 9 are additive. A synthetic Phase 03.3 schema 7 backup was rest
 ESLint, strict TypeScript, the Vite production build, nine Vitest tests, Rust formatting, Clippy, and 25 database tests passed. Offline Chromium smoke covered 320, 390 and 1440 px in Arabic and English and both themes. The screenshot artifact includes product and bean catalogs, weight input, stock movements, invoice administration, demo controls and both receipt formats.
 
 The [hosted workflow](https://github.com/OmarReffat/MK-COFFEE/actions/workflows/foundation.yml) builds the NSIS installer and both Android profiles, then runs Windows UI Automation, Android offline emulator checks, and cross-platform backup restoration. The signed debug APK is intended for testing. Physical device, clean NSIS installation, and physical thermal printer verification are pending.
+
+## Phase 04 — Connected inventory and shop finances
+
+Schema 10 extends the shared inventory ledger with internal items, editable categories, package conversions, optional POS consumables, ingredient snapshots, exact reservations, and cost snapshots. Purchases, expenses, cash entries, and reporting use native authorization and transactions. Existing products keep their recipes empty until configured. Checkout applies dine-in and takeaway conditions and snapshots costs and the category. Owner invoice administration can return all eligible recorded deductions, only direct stock, or no stock.
+
+The dashboard draws financial totals, cash movements, live order and stock information, recent activity, and product performance from SQLite. Profit excludes purchase spending, flags incomplete costs, and includes known inventory losses. Actual cash refunds require a separate Owner confirmation. Reports and ledgers use a native CSV save picker.
+
+Local tests cover the specified mixed tea and retail sale, takeaway-only shortage, shared beans, rollback, preserved open-order ingredients, duplicate submissions and reversals, package conversion, and the 1,000 EGP sales scenario with 700 EGP gross profit, 600 EGP estimated net profit, and 500 EGP cash flow. Windows, Android and two-way restore checks are tracked in the Phase 04 workflow. Physical printers, a clean NSIS installation, and physical device verification remain pending. SQLite and portable backups remain plaintext.

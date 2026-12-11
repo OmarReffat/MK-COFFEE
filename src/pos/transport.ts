@@ -22,10 +22,11 @@ export type Totals = { subtotalMinor: number; discountMinor: number; totalMinor:
 export type Line = { productId: string | null; name: string; translatedName: string | null; quantity: number; unitPriceMinor: number; totalMinor: number; measure?: 'unit' | 'gram' }
 export type DiscountKind = 'none' | 'fixed' | 'percent'
 export type Method = 'cash' | 'card' | 'electronic'
+export type OrderExtra = { id: string; name: string; unit: import('../shop/transport').BaseUnit; quantity: number }
 export type Order = {
   id: string; tableId: string | null; tableName: string | null; tableNumber: number | null
   openedAt: string; note: string; revision: number; discountKind: DiscountKind; discountValue: number
-  lines: Line[]; totals: Totals
+  lines: Line[]; extras?: OrderExtra[]; totals: Totals
 }
 export type InvoiceStatus = 'paid' | 'cancelled' | 'deleted'
 export type InvoiceSummary = { status?: InvoiceStatus; number: number; issuedAt: string; cashierName: string; tableNumber: number | null; tableName: string | null; method: Method; totalMinor: number }
@@ -34,7 +35,10 @@ type Revision = { id: string; revision: number }
 export type PosAction =
   | { type: 'view'; tableId: string | null; orderId: string | null }
   | { type: 'open_orders' }
-  | ({ type: 'line'; tableId: string | null; productId: string; quantity: number } & Revision)
+  | ({ type: 'line' | 'availability'; tableId: string | null; productId: string; quantity: number } & Revision)
+  | { type: 'extra_options' }
+  | ({ type: 'extra'; itemId: string; quantity: number } & Revision)
+  | ({ type: 'fulfillment'; tableId: string | null } & Revision)
   | ({ type: 'note'; note: string } & Revision)
   | ({ type: 'discount'; kind: DiscountKind; value: number } & Revision)
   | ({ type: 'cancel'; reason: string } & Revision)
@@ -47,7 +51,7 @@ export const posAction = <T>(request: PosAction) => invoke<T>('pos_action', { re
 export const printReceipt = (number: number) => invoke<void>('print_receipt', { number })
 
 const messages = new Map<unknown, MessageKey>([
-  ['invalid_stock', 'invalidStock'], ['insufficient_stock', 'insufficientStock'], ['stock_type_locked', 'stockTypeLocked'],
+  ['invalid_profile', 'shopInvalid'], ['invalid_stock', 'invalidStock'], ['insufficient_stock', 'insufficientStock'], ['stock_type_locked', 'stockTypeLocked'],
   ['invalid_credentials', 'invalidCredentials'],
   ['locked', 'locked'], ['forbidden', 'forbidden'], ['invalid_catalog', 'invalidCatalog'], ['catalog_in_use', 'catalogInUse'],
   ['invalid_image', 'invalidImage'], ['product_unavailable', 'productUnavailable'], ['occupied_table', 'occupiedTable'],
@@ -97,9 +101,10 @@ export function parseWeight(input: string, inKilograms: boolean): number | null 
 }
 
 type InvoiceEvent = { action: 'cancel' | 'delete'; actorName: string; reason: string; restoredStock: boolean; financialReversalMinor: number; recordedAt: string }
-export type ReversePreview = { financialReversalMinor: number; items: { name: string; quantity: number; measure: 'unit' | 'gram' }[] }
+export type ReversePreview = { financialReversalMinor: number; items: { name: string; quantity: number; measure: 'unit' | 'gram' | 'ml'; direct?: boolean }[] }
 type InvoiceAdminAction = { type: 'preview' | 'deleted_invoice'; number: number }
   | { type: 'deleted_history'; before: number | null }
+  | { type: 'reverse_direct'; number: number; delete: boolean; reason: string }
   | { type: 'reverse'; number: number; delete: boolean; restoreStock: boolean; reason: string }
 export const invoiceAdmin = <T>(request: InvoiceAdminAction, password?: string) =>
   invoke<T>('invoice_admin_action', { request, password: password ?? null })

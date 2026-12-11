@@ -18,6 +18,7 @@ const adminOpen = ref(false)
 const preview = ref<ReversePreview>()
 const remove = ref(false)
 const restoreStock = ref(false)
+const directOnly = ref(false)
 const reason = ref('')
 const password = ref('')
 const reveal = ref(false)
@@ -73,6 +74,7 @@ function openAdmin(removeInvoice: boolean) {
   if (!receipt.value) return
   remove.value = removeInvoice
   restoreStock.value = false
+  directOnly.value = false
   reason.value = ''
   password.value = ''
   reveal.value = false
@@ -88,9 +90,9 @@ function confirmAdmin() {
   if (!current || busy.value) return
   const secret = password.value
   password.value = ''
-  void run(() => invoiceAdmin<Invoice>({
-    type: 'reverse', number: current.number, delete: remove.value, restoreStock: restoreStock.value, reason: reason.value,
-  }, secret), updated => {
+  const action = { number: current.number, delete: remove.value, reason: reason.value }
+  void run(() => invoiceAdmin<Invoice>(restoreStock.value && directOnly.value ? { type: 'reverse_direct', ...action }
+    : { type: 'reverse', restoreStock: restoreStock.value, ...action }, secret), updated => {
     adminDialog.value?.close()
     if (updated.status === 'deleted') {
       void router.push({ path: '/invoices', query: { deleted: '1', number: String(updated.number) } })
@@ -176,7 +178,10 @@ onMounted(() => {
         <p class="text-sm text-mk-muted">{{ t('localAccountingOnly') }}</p>
         <template v-if="preview?.items.length">
           <label class="flex min-h-11 items-center gap-2"><input v-model="restoreStock" type="checkbox" :disabled="busy" />{{ t('restoreStock') }}</label>
-          <ul><li v-for="(item, index) in preview.items" :key="index">{{ item.name }} · {{ item.quantity }} {{ t(item.measure === 'gram' ? 'gram' : 'each') }}</li></ul>
+          <label v-if="restoreStock && preview.items.some(item => item.direct === false)" class="flex min-h-11 items-center gap-2">
+            <input v-model="directOnly" type="checkbox" :disabled="busy" />{{ t('returnDirectOnly') }}
+          </label>
+          <ul><li v-for="(item, index) in preview.items" :key="index">{{ item.name }} · {{ item.quantity }} {{ t(item.measure === 'gram' ? 'gram' : item.measure === 'ml' ? 'ml' : 'each') }}</li></ul>
         </template>
         <p v-else>{{ t('noReturnableStock') }}</p>
         <label>{{ t('cancelDeleteReason') }}<input v-model="reason" class="pos-input" maxlength="300" required :disabled="busy" /></label>

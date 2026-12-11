@@ -40,3 +40,7 @@ See the [architecture](docs/ARCHITECTURE.md) for permissions, numbering, roundin
 Products can be Regular, Stock-tracked, or Weight-based. Stock quantities are reserved by open orders and deducted on successful checkout. Coffee Beans uses the shared catalog and supports price per kilogram with integer-gram quantities. The Owner can cancel or soft-delete issued invoices after reauthentication, and can return quantities linked to the original stock deductions.
 
 Use **Demo data management** in Settings to open or remove the separate temporary demo database. Sign in to the demo profile as `demo` with the Owner password used to open it if the demo session is signed out. Removing the demo returns you to production sign-in.
+
+## Shop operations
+
+Create inventory items and package conversions in **Inventory**, then record paid stock purchases from **Purchases**. For prepared drinks, open **Ingredients and consumables** on the product card and choose when each ingredient is consumed. **Expenses** tracks operating spending. The home dashboard and **Reports** show sales, stock alerts, cash and profit for a selected period. Cash refund confirmation is separate from an accounting reversal. Use the isolated demo profile to try the workflow with sample records.

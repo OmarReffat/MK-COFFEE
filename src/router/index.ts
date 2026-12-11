@@ -11,6 +11,8 @@ import OrdersView from '../views/OrdersView.vue'
 import InventoryView from '../views/InventoryView.vue'
 import InvoicesView from '../views/InvoicesView.vue'
 import ChangePasswordView from '../views/ChangePasswordView.vue'
+import ShopLedgerView from '../views/ShopLedgerView.vue'
+import ReportsView from '../views/ReportsView.vue'
 import TablesView from '../views/TablesView.vue'
 
 declare module 'vue-router' {
@@ -23,6 +25,7 @@ declare module 'vue-router' {
 
 const workspaces = new Map([
   ['/settings', AdministrationView], ['/tables', TablesView], ['/pos', PosView], ['/products', CatalogView],
+  ['/purchases', ShopLedgerView], ['/expenses', ShopLedgerView], ['/reports', ReportsView],
   ['/orders', OrdersView], ['/invoices', InvoicesView], ['/inventory', InventoryView], ['/beans', CatalogView],
 ])
 

@@ -44,7 +44,7 @@ try {
       const user = { id: 'fixture', username: 'tester', displayName: cashier ? 'موظف التجربة' : 'مالك التجربة' }
       const permissions = cashier ? ['pos.sell', 'tables.manage', 'products.read', 'invoices.read'] : [
         'pos.sell', 'tables.manage', 'products.read', 'inventory.read', 'purchases.read',
-        'expenses.read', 'reports.sales.read', 'settings.manage', 'backup.restore', 'tables.configure', 'invoices.read', 'pos.discount', 'pos.cancel', 'products.manage', 'inventory.adjust', 'demo.manage', 'invoices.admin',
+        'expenses.read', 'reports.sales.read', 'settings.manage', 'backup.restore', 'tables.configure', 'invoices.read', 'pos.discount', 'pos.cancel', 'products.manage', 'inventory.adjust', 'demo.manage', 'invoices.admin', 'purchases.manage', 'expenses.manage', 'cash.manage', 'reports.profit.read',
       ]
       let tables = Array.from({ length: 8 }, (_, index) => ({
         id: String(index + 1), name: 'ترابيزة ' + (index + 1), number: index + 1, active: true,
@@ -62,7 +62,7 @@ try {
       let invoice = null
       Object.defineProperty(globalThis, '__TAURI_INTERNALS__', {
         value: {
-          invoke: async (command, { request }) => {
+          invoke: async (command, { request } = {}) => {
             if (command === 'auth_action') {
               if (request.type === 'login') throw 'invalid_credentials'
               if (request.type === 'lock') state = 'screen_locked'
@@ -76,6 +76,33 @@ try {
             }
             if (command === 'demo_status') return false
             if (command === 'net_sales') return invoice?.totalMinor ?? 0
+            if (command === 'shop_action') {
+              const stock = { categories: [{ id: 'beans', name: 'البن', translated: 'Coffee beans', active: true }], items: [{
+                id: 'beans-stock', productId: 'fixture-beans', name: fixtureBeans.name, translated: 'Synthetic beans', unit: 'g',
+                categoryId: 'beans', physical: 2000, reserved: 250, available: 1750, minimum: 2000, notes: '', active: true, packageSize: 1000,
+                averageCostMicro: 25000000, enabled: true, optionalExtra: false,
+              }] }
+              if (request.type === 'inventory') return stock
+              if (request.type === 'movements') return [
+                {kind:'opening',quantity:2000,previous:0,resulting:2000,actor:user.displayName,reason:'رصيد افتتاحي',recordedAt:issuedAt,cost:null},
+              ]
+              if (request.type === 'ingredients') return { ...stock, lines: [{itemId:'beans-stock',quantity:8,condition:'always'}] }
+              if (request.type === 'finance') {
+                const entry = request.request
+                if (entry.type === 'dashboard') return {
+                  sales:100000,gross:100000,discounts:0,count:5,cancelled:0,deleted:0,purchases:40000,expenses:10000,
+                  previousSales:85000,knownCogs:30000,unknownCosts:0,unknownLosses:0,grossProfit:70000,netProfit:60000,
+                  waste:0,unrecovered:0,trend:[{label:'10:00',amount:30000},{label:'12:00',amount:70000}],
+                  methods:[{label:'cash',amount:100000}],modes:[{label:'dine_in',amount:100000}],products:[],
+                  shop:{available:6,occupied:2,takeaway:1},stock,recent:[],
+                  cash:{opening:0,received:100000,paid:50000,expected:50000,actual:null,difference:null,net:50000,movements:[]},
+                }
+                if (entry.type === 'purchases') return {rows: [{id:'purchase-fixture',date:entry.from,amount:40000,method:'cash',
+                  supplier:'توريدات التجربة · Demo supplies',notes:'',cancelledAt:null}],total:40000}
+                if (entry.type === 'expenses') return {rows:[],total:10000,categories:[{id:'rent',name:'الإيجار',translated:'Rent',active:true}]}
+              }
+              throw new Error('Unexpected shop test command')
+            }
             if (command === 'stock_action') return request.type === 'movements'
               ? [{id:'opening-fixture',kind:'opening',quantity:2000,previous:0,resulting:2000,actor:user.displayName,reason:'opening',recordedAt:issuedAt}]
               : [fixtureBeans]
@@ -406,6 +433,32 @@ try {
     await main.getByRole('link', { name: /#1/ }).waitFor()
     await page.getByRole('button', { name: 'Language: العربية' }).click()
     await page.getByRole('button', { name: 'الوضع الفاتح' }).click()
+    await page.goto(origin + '/#/')
+    await main.getByRole('heading', {name: 'صافي الربح التقديري'}).waitFor()
+    await posScreenshot('dashboard-ar-cream')
+    await page.getByRole('button', {name: 'اللغة: English'}).click()
+    await page.getByRole('button', {name: 'Dark mode'}).click()
+    await main.getByRole('heading', {name: 'Estimated net profit'}).waitFor()
+    await posScreenshot('dashboard-en-espresso')
+    await page.goto(origin + '/#/purchases')
+    await main.getByRole('button', {name:'Add purchase'}).click()
+    await page.getByRole('dialog', {name:'Add purchase'}).getByRole('combobox', {name:'Inventory item'}).waitFor()
+    await posScreenshot('purchase-form')
+    await page.goto(origin + '/#/expenses')
+    await main.getByRole('button', {name:'Add expense'}).click()
+    await page.getByRole('dialog', {name:'Add expense'}).getByLabel('Description').waitFor()
+    await posScreenshot('expense-form')
+    await page.goto(origin + '/#/reports')
+    await main.getByRole('button', {name:'Profit summary'}).click()
+    await main.getByRole('heading', {name:'Estimated net profit'}).waitFor()
+    await posScreenshot('financial-report')
+    await page.goto(origin + '/#/products')
+    await main.getByRole('button', {name:'Ingredients and consumables'}).first().click()
+    await page.getByRole('dialog', {name:'Ingredients and consumables'}).getByRole('button', {name:'Add ingredient'}).waitFor()
+    await posScreenshot('ingredient-editor')
+    await page.goto(origin + '/#/')
+    await page.getByRole('button', {name:'Language: العربية'}).click()
+    await page.getByRole('button', {name:'الوضع الفاتح'}).click()
     await page.goto(origin + '/#/beans')
     await main.getByRole('heading', { name: 'البن', exact: true }).waitFor()
     await main.getByRole('heading', { name: 'بن التجربة' }).waitFor()

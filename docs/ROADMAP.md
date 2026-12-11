@@ -11,3 +11,7 @@ See the [implementation status](IMPLEMENTATION_STATUS.md) for completed work.
 - **Phase 08 — Financial Reports.**
 - **Phase 09 — Security and Encryption.**
 - **Phase 10 — Final QA and Production Release.**
+
+## Phase 04 — Shop management
+
+Connected inventory, paid purchases, ingredient and consumable reservations, auditable expenses, a simple cash register, profit snapshots, and the financial dashboard share the offline database. The Phase 04 draft tracks native acceptance checks. Physical device and thermal printing checks remain separate from CI.

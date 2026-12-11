@@ -1,6 +1,6 @@
 import { authTransport } from './auth/transport'
 import { createPinia } from 'pinia'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp, nextTick } from 'vue'
 import { createMemoryHistory } from 'vue-router'
 import App from './App.vue'
@@ -8,6 +8,18 @@ import { createAppRouter } from './router'
 import { setLocale, syncDocumentLocale, t } from './localization'
 import { sections } from './router/sections'
 import { useErrorStore } from './stores/errors'
+
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: async (command: string, args?: {request: {type: string; request?: {type: string}}}) => {
+    if (command === 'demo_status') return false
+    if (args?.request.type === 'inventory') return { items: [], categories: [] }
+    if (args?.request.request?.type === 'dashboard') return {
+      sales: 0, purchases: 0, expenses: 0, previousSales: 0, gross: 0, discounts: 0, cancelled: 0, deleted: null, count: 0,
+      trend: [], methods: [], modes: [], products: [], recent: [], shop: { available: 0, occupied: 0, takeaway: 0 }, stock: null, cash: null,
+    }
+    return { rows: [], total: 0, categories: [] }
+  },
+}))
 
 let cleanup: (() => void) | undefined
 
@@ -47,13 +59,13 @@ async function mountApp() {
 }
 
 describe('application shell', () => {
-  it('renders and labels every planned module when navigating', async () => {
+  it('renders the purchase, expense and reporting workspaces', async () => {
     const { get, router } = await mountApp()
 
     for (const section of sections.filter(section => ['/purchases', '/expenses', '/reports'].includes(section.path))) {
       await router.push(section.path)
       expect(get('h1').textContent).toBe(t(section.title))
-      expect(get('main').textContent).toContain('هذا القسم لم يُنفّذ بعد.')
+      expect(get('main').textContent).toContain(t('todayShop'))
       expect(get('nav [aria-current="page"]').textContent?.trim()).toBe(t(section.title))
     }
 

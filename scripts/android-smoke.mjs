@@ -170,12 +170,33 @@ try {
   await evaluate("location.hash = '#/inventory'")
   await until(() => evaluate("Boolean(document.querySelector('main .table-grid'))"), 'the native inventory cards')
   capture('android-inventory')
+  const demo = await evaluate(`window.__TAURI_INTERNALS__.invoke('demo_action', {load:true,password:${JSON.stringify(password)}})`)
+  assert.equal(demo, true)
+  await send('Page.reload', { ignoreCache: true })
+  async function shot(route, selector, name) {
+    await evaluate(`location.hash = ${JSON.stringify('#' + route)}`)
+    await until(() => evaluate(`Boolean(document.querySelector(${JSON.stringify(selector)}))`), name)
+    assert.equal(await evaluate("document.documentElement.scrollWidth === innerWidth"), true)
+    capture(name)
+  }
+  await shot('/', '.shop-kpi', 'android-demo-dashboard-ar-cream')
+  await evaluate(`document.querySelector('.shell-header button[aria-label="اللغة: English"]').click()`)
+  await evaluate(`document.querySelector('.shell-header button[aria-label="Dark mode"]').click()`)
+  await shot('/', '.shop-kpi', 'android-demo-dashboard-en-espresso')
+  await shot('/inventory', 'main .table-grid li', 'android-demo-inventory')
+  await shot('/purchases', 'main details', 'android-demo-purchases')
+  await shot('/expenses', 'main details', 'android-demo-expenses')
+  await shot('/reports', '.shop-kpi', 'android-demo-reports')
+  await shot('/products', '.catalog-card', 'android-demo-products')
+  await evaluate("[...document.querySelectorAll('.catalog-card button')].find(button=>button.textContent.trim()==='Ingredients and consumables').click()")
+  await until(() => evaluate("Boolean(document.querySelector('dialog[open] button.ui-button.w-fit'))"), 'native ingredient editor')
+  capture('android-demo-ingredient-editor')
   const origin = await evaluate('location.origin')
   // Tauri uses a local channel fetch for responses too large for direct evaluation.
   const channelFetch = await evaluate("window.__TAURI_INTERNALS__.convertFileSrc('plugin:__TAURI_CHANNEL__|fetch', 'ipc')")
   const allowedRequests = [
     'auth_action', 'table_action', 'catalog_action', 'pos_action', 'print_receipt',
-    'stock_action', 'invoice_admin_action', 'net_sales', 'demo_status', 'demo_action',
+    'stock_action', 'shop_action', 'invoice_admin_action', 'net_sales', 'demo_status', 'demo_action',
   ]
   assert.ok(requests.length > 0, 'Expected WebView resource requests')
   const unexpected = requests.filter(url => {

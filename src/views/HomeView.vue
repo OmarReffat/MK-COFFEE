@@ -1,17 +1,13 @@
 <script setup lang="ts">
-import { Activity, Boxes, LayoutGrid, MoveUpLeft } from '@lucide/vue'
+import { LayoutGrid, MoveUpLeft } from '@lucide/vue'
 import { computed, inject } from 'vue'
 import { canAccess } from '../auth/permissions'
 import { t } from '../localization'
+import Dashboard from '../shop/ShopDashboard.vue'
 import { sections } from '../router/sections'
 
 const allowed = inject(canAccess, () => false)
 const visibleSections = computed(() => sections.filter(section => allowed(section.permission)))
-const panels = [
-  { label: 'salesOverview', permission: 'reports.sales.read', icon: Activity },
-  { label: 'inventoryAlerts', permission: 'inventory.read', icon: Boxes },
-] as const
-const activityPanels = computed(() => panels.filter(panel => allowed(panel.permission)))
 </script>
 
 <template>
@@ -24,9 +20,13 @@ const activityPanels = computed(() => panels.filter(panel => allowed(panel.permi
       </div>
     </section>
 
+    <Dashboard v-if="allowed('reports.sales.read')" />
+
     <section v-if="visibleSections.length" class="surface dashboard-panel" aria-labelledby="quick-actions">
       <h2 id="quick-actions" class="panel-heading"><LayoutGrid :size="19" aria-hidden="true" />{{ t('quickActions') }}</h2>
       <ul class="quick-grid">
+        <li v-if="allowed('purchases.manage')"><RouterLink :to="{path:'/purchases',query:{new:'1'}}" class="quick-link">{{ t('newPurchase') }}</RouterLink></li>
+        <li v-if="allowed('expenses.manage')"><RouterLink :to="{path:'/expenses',query:{new:'1'}}" class="quick-link">{{ t('newExpense') }}</RouterLink></li>
         <li v-for="section in visibleSections" :key="section.path">
           <RouterLink :to="section.path" class="quick-link">
             <span class="module-icon"><component :is="section.icon" :size="20" aria-hidden="true" /></span>
@@ -37,15 +37,5 @@ const activityPanels = computed(() => panels.filter(panel => allowed(panel.permi
       </ul>
     </section>
 
-    <section v-if="activityPanels.length" class="activity-grid" :aria-label="t('moduleStatus')">
-      <article v-for="panel in activityPanels" :key="panel.label" class="surface dashboard-panel">
-        <h2 class="panel-heading"><component :is="panel.icon" :size="19" aria-hidden="true" />{{ t(panel.label) }}</h2>
-        <div class="activity-empty">
-          <component :is="panel.icon" :size="35" :stroke-width="1.5" aria-hidden="true" />
-          <strong>{{ t('unavailable') }}</strong>
-          <p>{{ t('activityPending') }}</p>
-        </div>
-      </article>
-    </section>
   </div>
 </template>

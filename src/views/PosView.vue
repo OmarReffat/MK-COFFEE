@@ -7,9 +7,10 @@ import OrderTotals from '../components/OrderTotals.vue'
 import ProductTile from '../components/ProductTile.vue'
 import { t } from '../localization'
 import { catalogAction, minorInput, money, parseMinor, parseWeight, posAction, productName } from '../pos/transport'
-import type { Catalog, DiscountKind, Invoice, Line, Method, Order, PosAction, Product } from '../pos/transport'
+import type { Catalog, DiscountKind, Invoice, Line, Method, Order, OrderExtra, PosAction, Product } from '../pos/transport'
 import { useRequest } from '../pos/useRequest'
-import { requestTables } from '../tables/transport'
+import type { CafeTable } from '../tables/transport'
+import { requestTables, tableStatus } from '../tables/transport'
 
 const route = useRoute()
 const router = useRouter()
@@ -23,13 +24,21 @@ const tableId = typeof route.query.table === 'string' ? route.query.table : null
 const requestedOrder = typeof route.query.order === 'string' ? route.query.order : null
 const draftId = crypto.randomUUID()
 const tableName = ref('')
-const activeTable = computed(() => current.value?.tableId ?? tableId)
+const activeTable = computed(() => current.value ? current.value.tableId : tableId)
 const locationName = computed(() => current.value?.tableName ?? tableName.value)
 const category = ref<string | null>(null)
 const search = ref('')
 const checkoutDialog = ref<HTMLDialogElement>()
 const discountDialog = ref<HTMLDialogElement>()
 const cancelDialog = ref<HTMLDialogElement>()
+const extraDialog = ref<HTMLDialogElement>()
+const fulfillmentDialog = ref<HTMLDialogElement>()
+const extras = ref<OrderExtra[]>([])
+const extraId = ref('')
+const extraQuantity = ref(1)
+const tableOptions = ref<CafeTable[]>([])
+const nextTable = ref('')
+const shortage = ref<string | null>(null)
 const weightDialog = ref<HTMLDialogElement>()
 const weighProduct = ref<Product>()
 const weighLine = ref<Line>()
@@ -105,7 +114,17 @@ function changeLine(productId: string, quantity: number, done?: () => void) {
     type: 'line', id: current.value?.id ?? draftId, tableId: activeTable.value,
     revision: current.value?.revision ?? 0, productId, quantity,
   }
-  void run(() => posAction<Order>(request), order => {
+  shortage.value = null
+  void run(async () => {
+    try {
+      return await posAction<Order>(request)
+    } catch (cause) {
+      if (cause === 'insufficient_stock') {
+        shortage.value = await posAction<string | null>({ ...request, type: 'availability' }).catch(() => null)
+      }
+      throw cause
+    }
+  }, order => {
     current.value = order
     done?.()
     if (!order.tableId && !requestedOrder) {
@@ -113,6 +132,43 @@ function changeLine(productId: string, quantity: number, done?: () => void) {
     } else {
       void catalogAction({ type: 'read' }).then(result => { catalog.value = result }).catch(() => {})
     }
+  })
+}
+
+function editExtras() {
+  extraId.value = ''
+  extraQuantity.value = 1
+  void run(() => posAction<OrderExtra[]>({ type: 'extra_options' }), value => {
+    extras.value = value
+    extraDialog.value?.showModal()
+  })
+}
+
+function changeExtra(itemId: string, quantity: number) {
+  const order = current.value
+  if (!order) return
+  void run(() => posAction<Order>({ type: 'extra', id: order.id, revision: order.revision, itemId, quantity }),
+    value => { current.value = value; extraDialog.value?.close() })
+}
+
+function editFulfillment() {
+  nextTable.value = current.value?.tableId ?? ''
+  void run(() => requestTables({ type: 'read' }), value => {
+    tableOptions.value = value.filter(table => table.id === current.value?.tableId || tableStatus(table) === 'available')
+    fulfillmentDialog.value?.showModal()
+  })
+}
+
+function changeFulfillment() {
+  const order = current.value
+  if (!order) return
+  void run(async () => {
+    const fresh = await commitNote(order)
+    return posAction<Order>({ type: 'fulfillment', id: fresh.id, revision: fresh.revision, tableId: nextTable.value || null })
+  }, result => {
+    current.value = result
+    fulfillmentDialog.value?.close()
+    void router.replace({ path: '/pos', query: { order: result.id } })
   })
 }
 
@@ -206,7 +262,7 @@ onMounted(load)
         <RouterLink class="ui-button gap-2 px-3" to="/orders"><ClipboardList :size="17" aria-hidden="true" />{{ t('openOrders') }}</RouterLink>
       </div>
     </header>
-    <p v-if="error" role="alert" class="surface p-3 text-mk-red">{{ t(error) }}</p>
+    <p v-if="error" role="alert" class="surface p-3 text-mk-red">{{ t(error) }}<span v-if="error === 'insufficientStock' && shortage"> · {{ shortage }}</span></p>
     <button v-if="error && (!loaded || error === 'staleOrder' || error === 'occupiedTable')" type="button" class="ui-button w-fit px-3" @click="load">{{ t('retry') }}</button>
     <p v-if="!loaded && busy" role="status">{{ t('working') }}</p>
     <div v-if="loaded" class="pos-layout">
@@ -257,6 +313,16 @@ onMounted(load)
             </ul>
           </details>
           <label class="grid gap-1 text-sm font-bold">{{ t('orderNote') }}<input v-model="note" class="pos-input" maxlength="300" :disabled="busy" /></label>
+          <ul v-if="current.extras?.length" class="shop-stat-list">
+            <li v-for="extra in current.extras" :key="extra.id" class="pos-tools">
+              {{ extra.name }} · {{ extra.quantity }} {{ t(extra.unit) }}
+              <button type="button" class="ui-button px-3" :disabled="busy" @click="changeExtra(extra.id, 0)">{{ t('removeItem') }}</button>
+            </li>
+          </ul>
+          <div class="pos-tools">
+            <button v-if="current.lines.length" type="button" class="ui-button px-3" :disabled="busy" @click="editExtras">{{ t('extrasShop') }}</button>
+            <button v-if="allowed('tables.manage')" type="button" class="ui-button px-3" :disabled="busy" @click="editFulfillment">{{ t('changeFulfillment') }}</button>
+          </div>
           <OrderTotals :totals="current.totals" />
           <div class="pos-tools">
             <button v-if="allowed('pos.discount')" class="ui-button px-3" type="button" :disabled="busy" @click="openDiscount">{{ t('applyDiscount') }}</button>
@@ -270,6 +336,30 @@ onMounted(load)
       </div>
     </div>
 
+    <dialog ref="extraDialog" class="surface table-dialog" :aria-label="t('extrasShop')">
+      <form class="pos-form" @submit.prevent="changeExtra(extraId, extraQuantity)">
+        <p v-if="!extras.length">{{ t('noExtrasShop') }}</p>
+        <label v-else>{{ t('stockItem') }}<select v-model="extraId" required class="pos-input"
+          @change="extraQuantity = current?.extras?.find(extra => extra.id === extraId)?.quantity ?? 1">
+          <option value="" disabled>{{ t('stockItem') }}</option>
+          <option v-for="item in extras" :key="item.id" :value="item.id">{{ item.name }} · {{ t(item.unit) }}</option>
+        </select></label>
+        <label v-if="extras.length">{{ t('quantity') }}<input v-model.number="extraQuantity" required type="number" min="1" max="10000" class="pos-input" /></label>
+        <p v-if="error" role="alert">{{ t(error) }}</p>
+        <div class="pos-tools"><button v-if="extras.length" class="ui-primary px-3" :disabled="busy">{{ t('save') }}</button>
+          <button type="button" class="ui-button px-3" @click="extraDialog?.close()">{{ t('dismiss') }}</button></div>
+      </form>
+    </dialog>
+    <dialog ref="fulfillmentDialog" class="surface table-dialog" :aria-label="t('changeFulfillment')">
+      <form class="pos-form" @submit.prevent="changeFulfillment">
+        <label>{{ t('changeFulfillment') }}<select v-model="nextTable" class="pos-input">
+          <option value="">{{ t('takeaway') }}</option><option v-for="table in tableOptions" :key="table.id" :value="table.id">{{ table.name }}</option>
+        </select></label>
+        <p v-if="error" role="alert">{{ t(error) }}</p>
+        <div class="pos-tools"><button class="ui-primary px-3" :disabled="busy">{{ t('save') }}</button>
+          <button type="button" class="ui-button px-3" @click="fulfillmentDialog?.close()">{{ t('dismiss') }}</button></div>
+      </form>
+    </dialog>
     <dialog ref="weightDialog" class="surface table-dialog" aria-labelledby="weight-title">
       <form v-if="weighProduct" class="pos-form" @submit.prevent="setWeight">
         <h2 id="weight-title" class="text-xl font-black">{{ t('selectWeight') }} · {{ productName(weighProduct) }}</h2>
