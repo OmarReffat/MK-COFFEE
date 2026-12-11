@@ -333,6 +333,14 @@ input[type="checkbox"] { accent-color: #9c672e; inline-size: 1rem; block-size: 1
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
 }
 
+.shop-kpis {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (min-width: 1050px) {
+  .shop-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
 .shop-panels {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
 }
@@ -351,3 +359,15 @@ input[type="checkbox"] { accent-color: #9c672e; inline-size: 1rem; block-size: 1
 .shop-table { overflow-x: auto; }
 .shop-table table { border-collapse: collapse; inline-size: 100%; }
 .shop-table :is(th, td) { text-align: start; border-block-end: 1px solid var(--mk-line); padding: .55rem; }
+
+.shop-shortcuts {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(8.5rem, 1fr);
+  padding: .125rem;
+  overflow-x: auto;
+}
+
+.dashboard-panel {
+  min-inline-size: 0;
+}

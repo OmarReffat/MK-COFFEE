@@ -381,6 +381,7 @@ const ar = {
   auditExpenseCancel: "تم إلغاء مصروف",
   auditInventory: "تم تعديل المخزون",
   auditCash: "تم تسجيل حركة نقدية",
+  chooseStockAdjustment: 'اختر صنفاً لتسجيل حركة مخزون.',
 } as const
 
 export type MessageKey = keyof typeof ar
@@ -766,6 +767,7 @@ const en: Record<MessageKey, string> = {
   auditExpenseCancel: "Expense cancelled",
   auditInventory: "Stock adjusted",
   auditCash: "Cash movement recorded",
+  chooseStockAdjustment: 'Choose an item to record a stock movement.',
 }
 
 const locales = {

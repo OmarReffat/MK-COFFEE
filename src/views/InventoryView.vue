@@ -17,6 +17,7 @@ const { busy, error, run } = useRequest()
 const data = ref<Inventory>()
 const search = ref('')
 const category = ref('')
+const adjusting = computed(() => route.query.adjust === '1' && allowed('inventory.adjust'))
 const low = ref(route.query.low === '1')
 const selected = ref<Item>()
 const moves = ref<Movement[]>()
@@ -40,10 +41,10 @@ const cat = (id: string | null) => data.value?.categories.find(row => row.id ===
 const title = (key: string) => t(key as MessageKey)
 const status = (row: Item) => !row.active ? 'disabled' : row.available === 0 ? 'stockEmpty' : row.available <= row.minimum ? 'stockLow' : 'stockAvailable'
 
-function getMoves(item: Item) {
+function getMoves(item: Item, autoAdjust = false) {
   selected.value = item
   moves.value = undefined
-  void run(() => shop<Movement[]>({type: 'movements', id: item.id}), value => { moves.value = value })
+  void run(() => shop<Movement[]>({type: 'movements', id: item.id}), value => { moves.value = value; if (autoAdjust) adjust() })
 }
 async function load() {
   await run(() => shop<Inventory>({type: 'inventory'}), value => { data.value = value })
@@ -99,6 +100,7 @@ onMounted(load)
     <p v-if="error" role="alert" class="text-mk-red">{{ t(error) }}</p>
     <button v-if="error && !data" class="ui-button px-3 w-fit" @click="load">{{ t('retry') }}</button>
     <template v-if="data">
+      <p v-if="adjusting" class="surface p-3">{{ t('chooseStockAdjustment') }}</p>
       <CategoryEditor v-if="allowed('inventory.adjust')" :categories="data.categories" @saved="data.categories = $event" />
       <div class="surface pos-form shop-fields">
         <label>{{ t('searchStock') }}<input v-model="search" type="search" class="pos-input" /></label>
@@ -111,7 +113,7 @@ onMounted(load)
       <p v-if="!items.length" class="surface p-4">{{ t('stockNone') }}</p>
       <ul v-else class="table-grid">
         <li v-for="row in items" :key="row.id" class="surface p-3">
-          <button type="button" class="ui-button w-full px-3 font-bold" :disabled="busy" @click="getMoves(row)">{{ displayName(row) }}</button>
+          <button type="button" class="ui-button w-full px-3 font-bold" :disabled="busy" @click="getMoves(row, adjusting)">{{ displayName(row) }}</button>
           <p v-if="cat(row.categoryId)" class="text-sm py-2">{{ displayName(cat(row.categoryId)!) }}</p>
           <dl class="shop-stat-list">
             <div><dt>{{ t('stockPhysical') }}</dt><dd>{{ row.physical }} {{ t(row.unit) }}</dd></div>
