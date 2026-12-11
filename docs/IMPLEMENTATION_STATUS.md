@@ -133,3 +133,7 @@ Schema 11 snapshots expected cash when an Owner records a closing count. Local t
 The first Phase 04 hosted run created the Windows schema 11 fixture, but GitHub's artifact storage quota prevented its upload. The workflow now transfers signed smoke-test inputs and synthetic backup fixtures between jobs via exact per-run cache keys. Public build and screenshot uploads still fail the workflow when GitHub rejects them.
 
 Phase 04 release recovery uses the original verified run cache. Temporary Actions downloads expire after one day.
+
+### Private menu starter handover
+
+Generated two schema 11 production-profile starter backups from the supplied café menu. The clean backup contains the catalog, offline product images and estimated stock configuration. The sample backup adds synthetic trading activity. Restored both through the released Phase 04 database backend and tested weighed, prepared takeaway and direct-stock sales on separate copies. The native Windows and Android file-picker flows were outside this verification. Backups and account handover files remain outside the public repository and release.
