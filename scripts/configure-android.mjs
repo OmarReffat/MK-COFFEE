@@ -31,4 +31,8 @@ await copyFile(
   new URL('../src-tauri/android/MainActivity.kt', import.meta.url),
   new URL('java/com/mkcoffee/pos/MainActivity.kt', android),
 )
+await copyFile(
+  new URL('../src-tauri/android/ReceiptPlugin.kt', import.meta.url),
+  new URL('java/com/mkcoffee/pos/ReceiptPlugin.kt', android),
+)
 await writeFile(manifestPath, resized)

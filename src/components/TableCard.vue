@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import { money, timestamp } from '../pos/transport'
 import { Armchair, Ellipsis } from '@lucide/vue'
 import { computed } from 'vue'
 import { t } from '../localization'
 import { tableStatus } from '../tables/transport'
 import type { CafeTable } from '../tables/transport'
 
-const props = defineProps<{ table: CafeTable; actionable: boolean; disabled: boolean }>()
+const props = defineProps<{ table: CafeTable; actionable: boolean; disabled: boolean; sell: boolean }>()
 defineEmits<{ manage: [event: MouseEvent] }>()
 const status = computed(() => tableStatus(props.table))
 </script>
@@ -20,11 +21,15 @@ const status = computed(() => tableStatus(props.table))
         <Ellipsis :size="21" aria-hidden="true" />
       </button>
     </div>
-    <h2 class="table-card-name"><bdi>{{ table.name }}</bdi></h2>
+    <h2 class="table-card-name">
+      <RouterLink v-if="sell && status !== 'outOfService'" :to="{ path: '/pos', query: { table: table.id } }" class="pos-table-link"><bdi>{{ table.name }}</bdi></RouterLink>
+      <bdi v-else>{{ table.name }}</bdi>
+    </h2>
     <div class="table-card-footer">
       <span class="table-status" :data-status="status"><span aria-hidden="true"></span>{{ t(status) }}</span>
       <small v-if="!table.active" class="text-mk-muted">{{ t('inactiveTableLabel') }}</small>
-      <slot name="order-summary" />
+      <bdi v-if="sell && table.orderTotalMinor != null" class="text-sm font-bold">{{ money(table.orderTotalMinor) }}</bdi>
+      <small v-if="sell && table.orderOpenedAt" class="basis-full text-mk-muted">{{ timestamp(table.orderOpenedAt) }}</small>
     </div>
   </article>
 </template>

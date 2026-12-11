@@ -1,6 +1,8 @@
 mod auth;
 mod backup;
 mod legacy;
+mod pos;
+mod profiles;
 mod tables;
 
 use std::sync::Arc;
@@ -8,7 +10,10 @@ use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(pos::receipt_plugin());
+    builder
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(backup::Selection::default())
@@ -17,8 +22,8 @@ pub fn run() {
             let database = Arc::new(mk_coffee_database::Database::new(
                 app.path().app_local_data_dir()?,
             ));
-            app.manage(Arc::new(mk_coffee_database::auth::Auth::new(
-                database.clone(),
+            app.manage(profiles::Profiles::new(Arc::new(
+                mk_coffee_database::auth::Auth::new(database.clone()),
             )));
             tauri::async_runtime::spawn_blocking(move || {
                 if let Err(code) = database.initialize() {
@@ -32,7 +37,18 @@ pub fn run() {
             auth::admin_action,
             backup::backup_action,
             legacy::legacy_action,
-            tables::table_action
+            tables::table_action,
+            pos::catalog_action,
+            pos::pos_action,
+            pos::print_receipt,
+            pos::print_monthly_statement,
+            pos::stock_action,
+            pos::shop_action,
+            pos::shop_export,
+            pos::invoice_admin_action,
+            pos::net_sales,
+            profiles::demo_status,
+            profiles::demo_action
         ])
         .run(tauri::generate_context!())
         .expect("Failed to start MK COFFEE");
@@ -82,7 +98,18 @@ mod tests {
                 "allow-admin-action",
                 "allow-backup-action",
                 "allow-legacy-action",
-                "allow-table-action"
+                "allow-table-action",
+                "allow-catalog-action",
+                "allow-pos-action",
+                "allow-print-receipt",
+                "allow-print-monthly-statement",
+                "allow-stock-action",
+                "allow-shop-action",
+                "allow-shop-export",
+                "allow-invoice-admin-action",
+                "allow-net-sales",
+                "allow-demo-status",
+                "allow-demo-action"
             ])
         );
         assert_eq!(capability["local"], true);

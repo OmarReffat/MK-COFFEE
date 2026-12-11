@@ -1,11 +1,16 @@
-use mk_coffee_database::auth::{Auth, AuthError, Status};
+use crate::profiles::Profiles;
+use mk_coffee_database::auth::{AuthError, Status};
 use serde::Deserialize;
-use std::sync::Arc;
 use tauri::Manager;
 use zeroize::Zeroize;
 
 #[derive(Deserialize)]
 pub struct Secret(String);
+impl Secret {
+    pub(crate) fn expose(&self) -> &str {
+        &self.0
+    }
+}
 
 impl Drop for Secret {
     fn drop(&mut self) {
@@ -20,6 +25,9 @@ pub enum Request {
     Activity,
     Lock,
     Logout,
+    Unlock {
+        password: Secret,
+    },
     Setup {
         name: String,
         username: String,
@@ -40,14 +48,16 @@ pub enum Request {
 #[tauri::command]
 pub async fn auth_action(
     app: tauri::AppHandle,
-    auth: tauri::State<'_, Arc<Auth>>,
+    auth: tauri::State<'_, Profiles>,
     request: Request,
 ) -> Result<Status, AuthError> {
-    let auth = auth.inner().clone();
+    let auth = auth.current()?;
     let result = tauri::async_runtime::spawn_blocking(move || match request {
         Request::Status => auth.status(false),
         Request::Activity => auth.status(true),
-        Request::Lock | Request::Logout => auth.lock(),
+        Request::Lock => auth.lock(),
+        Request::Logout => auth.logout(),
+        Request::Unlock { password } => auth.unlock(&password.0),
         Request::Setup {
             name,
             username,
@@ -63,7 +73,10 @@ pub async fn auth_action(
     })
     .await
     .map_err(|_| AuthError::DatabaseUnavailable)?;
-    if matches!(result, Ok(Status::Locked | Status::Setup)) {
+    if matches!(
+        result,
+        Ok(Status::Locked | Status::Setup | Status::ScreenLocked { .. })
+    ) {
         app.state::<crate::backup::Selection>().clear();
         app.state::<crate::legacy::Selection>().clear();
     }
@@ -104,10 +117,10 @@ pub enum AdminResponse {
 
 #[tauri::command]
 pub async fn admin_action(
-    auth: tauri::State<'_, Arc<Auth>>,
+    auth: tauri::State<'_, Profiles>,
     request: AdminRequest,
 ) -> Result<AdminResponse, AuthError> {
-    let auth = auth.inner().clone();
+    let auth = auth.current()?;
     tauri::async_runtime::spawn_blocking(move || match request {
         AdminRequest::Read => auth.administration().map(AdminResponse::Data),
         AdminRequest::SaveUser {

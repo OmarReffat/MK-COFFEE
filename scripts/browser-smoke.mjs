@@ -39,23 +39,130 @@ try {
     const page = await context.newPage()
     await page.addInitScript(() => {
       const parameters = new URL(globalThis.location.href).searchParams
-      const state = parameters.get('auth') ?? 'authenticated'
+      let state = parameters.get('auth') ?? 'authenticated'
       const cashier = parameters.get('role') === 'cashier'
       const user = { id: 'fixture', username: 'tester', displayName: cashier ? 'موظف التجربة' : 'مالك التجربة' }
-      const permissions = cashier ? ['pos.sell', 'tables.manage', 'products.read'] : [
+      const permissions = cashier ? ['pos.sell', 'tables.manage', 'products.read', 'invoices.read'] : [
         'pos.sell', 'tables.manage', 'products.read', 'inventory.read', 'purchases.read',
-        'expenses.read', 'reports.sales.read', 'settings.manage', 'backup.restore', 'tables.configure',
+        'expenses.read', 'reports.sales.read', 'settings.manage', 'backup.restore', 'tables.configure', 'invoices.read', 'pos.discount', 'pos.cancel', 'products.manage', 'inventory.adjust', 'demo.manage', 'invoices.admin', 'purchases.manage', 'expenses.manage', 'cash.manage', 'reports.profit.read',
       ]
       let tables = Array.from({ length: 8 }, (_, index) => ({
         id: String(index + 1), name: 'ترابيزة ' + (index + 1), number: index + 1, active: true,
         outOfService: false, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z',
       }))
+      const products = [
+        { id: 'fixture-coffee', name: 'قهوة التجربة', translatedName: 'Synthetic coffee', priceMinor: 5000 },
+        { id: 'fixture-tea', name: 'شاي التجربة', translatedName: 'Synthetic tea', priceMinor: 3500 },
+      ].map(entry => ({ ...entry, categoryId: 'synthetic', active: true, image: null }))
+      const fixtureBeans = { productId: 'fixture-beans', name: 'بن التجربة', productType: 'weight', onHand: 2000, reserved: 250, available: 1750, minimum: 250, measureLabel: '' }
+      products.push({id: 'fixture-beans', name: 'بن التجربة', translatedName: 'Synthetic beans', priceMinor: 80000, categoryId: 'synthetic', active: true, image: null, productType: 'weight', stock: fixtureBeans})
+      const categories = [{ id: 'synthetic', name: 'مشروبات التجربة', active: true }]
+      const issuedAt = '2026-01-01T00:00:00Z'
+      let order = null
+      let invoice = null
       Object.defineProperty(globalThis, '__TAURI_INTERNALS__', {
         value: {
-          invoke: async (command, { request }) => {
+          invoke: async (command, { request } = {}) => {
             if (command === 'auth_action') {
               if (request.type === 'login') throw 'invalid_credentials'
+              if (request.type === 'lock') state = 'screen_locked'
+              if (request.type === 'unlock') {
+                if (request.password !== 'synthetic-unlock') throw 'invalid_credentials'
+                state = 'authenticated'
+              }
+              if (request.type === 'logout') state = 'locked'
+              if (state === 'screen_locked') return { state, user, roles: ['owner'] }
               return { state, permissions, user }
+            }
+            if (command === 'demo_status') return false
+            if (command === 'net_sales') return invoice?.totalMinor ?? 0
+            if (command === 'shop_action') {
+              const stock = { categories: [{ id: 'beans', name: 'البن', translated: 'Coffee beans', active: true }], items: [{
+                id: 'beans-stock', productId: 'fixture-beans', name: fixtureBeans.name, translated: 'Synthetic beans', unit: 'g',
+                categoryId: 'beans', physical: 2000, reserved: 250, available: 1750, minimum: 2000, notes: '', active: true, packageSize: 1000,
+                averageCostMicro: 25000000, enabled: true, optionalExtra: false,
+              }] }
+              if (request.type === 'inventory') return stock
+              if (request.type === 'movements') return [
+                {kind:'opening',quantity:2000,previous:0,resulting:2000,actor:user.displayName,reason:'رصيد افتتاحي',recordedAt:issuedAt,cost:null},
+              ]
+              if (request.type === 'archive') {
+                if (request.request.type === 'inspect') return []
+                if (request.request.type === 'list') return [{
+                  id:'archived-fixture',kind:'product',name:'Archived synthetic tea',reason:'Test archive',date:issuedAt,
+                }]
+              }
+              if (request.type === 'monthly') {
+                if (request.request.type === 'users') return [{id:user.id,name:user.displayName,enabled:true,canCharge:true}]
+                if (request.request.type === 'statement') return {
+                  name:user.displayName,month:request.request.month,opening:0,consumption:35000,payments:10000,outstanding:25000,
+                  lines:[{number:1,date:issuedAt,status:'paid',name:'Synthetic consumption',quantity:20,measure:'each',unitCost:300,cost:6000}],
+                  settlements:[{id:'settlement-fixture',date:issuedAt,amount:10000,method:'cash'}],
+                }
+              }
+              if (request.type === 'ingredients') return { ...stock, lines: [{itemId:'beans-stock',quantity:8,condition:'always'}] }
+              if (request.type === 'finance') {
+                const entry = request.request
+                if (entry.type === 'dashboard') return {
+                  sales:100000,gross:100000,discounts:0,count:5,cancelled:0,deleted:0,purchases:40000,expenses:10000,
+                  previousSales:85000,knownCogs:30000,unknownCosts:0,unknownLosses:0,grossProfit:70000,netProfit:60000,
+                  waste:0,unrecovered:0,trend:[{label:'10:00',amount:30000},{label:'12:00',amount:70000}],
+                  methods:[{label:'cash',amount:100000}],modes:[{label:'dine_in',amount:100000}],products:[],
+                  shop:{available:6,occupied:2,takeaway:1},stock,recent:[],
+                  cash:{opening:0,received:100000,paid:50000,expected:50000,actual:null,difference:null,net:50000,movements:[]},
+                }
+                if (entry.type === 'purchases') return {rows: [{id:'purchase-fixture',date:entry.from,amount:40000,method:'cash',
+                  supplier:'توريدات التجربة · Demo supplies',notes:'',cancelledAt:null}],total:40000}
+                if (entry.type === 'expenses') return {rows:[],total:10000,categories:[{id:'rent',name:'الإيجار',translated:'Rent',active:true}]}
+              }
+              throw new Error('Unexpected shop test command')
+            }
+            if (command === 'stock_action') return request.type === 'movements'
+              ? [{id:'opening-fixture',kind:'opening',quantity:2000,previous:0,resulting:2000,actor:user.displayName,reason:'opening',recordedAt:issuedAt}]
+              : [fixtureBeans]
+            if (command === 'invoice_admin_action') {
+              if (request.type === 'preview') return { financialReversalMinor: invoice.totalMinor, items: [{ name: 'بن التجربة', quantity: 250, measure: 'gram' }] }
+              if (request.type === 'deleted_invoice') return invoice
+              if (request.type === 'deleted_history') return [invoice]
+              invoice = { ...invoice, status: request.delete ? 'deleted' : 'cancelled' }
+              return invoice
+            }
+            if (command === 'catalog_action') return { categories, products }
+            if (command === 'print_receipt') throw 'print_unavailable'
+            if (command === 'pos_action') {
+              if (request.type === 'view') return order
+              if (request.type === 'open_orders') return order ? [order] : []
+              if (request.type === 'invoice') return invoice
+              if (request.type === 'invoices') return invoice ? [invoice] : []
+              if (request.type === 'checkout') {
+                if (request.method === 'cash' && request.receivedMinor < order.totals.totalMinor) throw 'insufficient_cash'
+                invoice = { ...order.totals, lines: order.lines.map(line => ({ ...line })), number: 1, issuedAt,
+                  cashierName: user.displayName, tableNumber: order.tableNumber, tableName: order.tableName,
+                  method: request.method, receivedMinor: request.receivedMinor,
+                  changeMinor: request.method === 'cash' ? request.receivedMinor - order.totals.totalMinor : null,
+                }
+                order = null
+                return invoice
+              }
+              if (request.type === 'line') {
+                const table = tables.find(table => table.id === request.tableId)
+                order ??= { id: request.id, revision: 0, tableId: request.tableId, tableName: table?.name ?? null,
+                  tableNumber: table?.number ?? null, openedAt: issuedAt, note: '', lines: [], discountKind: 'none', discountValue: 0 }
+                const product = products.find(product => product.id === request.productId)
+                order.lines = order.lines.filter(line => line.productId !== request.productId)
+                if (request.quantity > 0) order.lines.push({ productId: product.id, name: product.name, translatedName: product.translatedName,
+                  quantity: request.quantity, unitPriceMinor: product.priceMinor, totalMinor: request.quantity * product.priceMinor })
+              }
+              if (request.type === 'note') order.note = request.note
+              if (request.type === 'discount') {
+                order.discountKind = request.kind
+                order.discountValue = request.value
+              }
+              const subtotalMinor = order.lines.reduce((sum, line) => sum + line.totalMinor, 0)
+              const discountMinor = order.discountValue
+              order.totals = { subtotalMinor, discountMinor, totalMinor: subtotalMinor - discountMinor }
+              order.revision++
+              return JSON.parse(JSON.stringify(order))
             }
             if (command === 'table_action') {
               const table = tables.find(row => row.id === request.id)
@@ -245,6 +352,162 @@ try {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
     await page.getByRole('button', { name: 'Language: العربية' }).click()
     await page.getByRole('button', { name: 'الوضع الفاتح' }).click()
+    if (width === 1440) {
+      await page.goto(origin + '/#/')
+      await page.locator('.profile summary').click()
+      await page.getByRole('link', { name: 'تغيير كلمة المرور' }).click()
+      await main.getByRole('heading', { name: 'تغيير كلمة المرور' }).waitFor()
+      await main.getByRole('link', { name: 'العودة إلى الرئيسية' }).click()
+      await main.getByRole('heading', { name: 'الرئيسية' }).waitFor()
+      await page.goto(origin + '/#/inventory')
+      await page.locator('.profile summary').click()
+      await page.getByRole('button', { name: 'قفل التطبيق' }).click()
+      await main.getByRole('heading', { name: 'فتح التطبيق' }).waitFor()
+      assert.equal(await page.locator('#app-navigation').count(), 0)
+      const password = main.locator('input[name=password]')
+      await password.fill('wrong')
+      await main.getByRole('button', { name: 'فتح التطبيق' }).click()
+      await main.getByRole('alert').waitFor()
+      await password.fill('synthetic-unlock')
+      await main.getByRole('button', { name: 'فتح التطبيق' }).click()
+      await main.getByRole('heading', { name: 'المخزون' }).waitFor()
+    }
+
+    await page.goto(origin + '/#/pos')
+    const coffee = main.getByRole('button', { name: /قهوة التجربة/ })
+    await coffee.click()
+    await main.getByRole('button', { name: 'زيادة الكمية قهوة التجربة' }).click()
+    await main.getByRole('button', { name: /شاي التجربة/ }).click()
+    await main.getByRole('button', { name: 'تطبيق الخصم' }).click()
+    const discountModal = page.getByRole('dialog', { name: 'تطبيق الخصم' })
+    await discountModal.getByRole('combobox').selectOption('fixed')
+    await discountModal.getByRole('textbox').fill('١٠')
+    await discountModal.getByRole('button', { name: 'حفظ' }).click()
+    await discountModal.waitFor({ state: 'hidden' })
+    await main.getByRole('button', { name: 'حفظ الطلب' }).click()
+    await main.getByText('تم حفظ الطلب.').waitFor()
+    await main.getByRole('link', { name: /فتح الطلب/ }).click()
+    await main.getByRole('button', { name: 'إتمام الدفع' }).waitFor()
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+    async function posScreenshot(scene) {
+      if (!screenshots || width === 320) return
+      await page.evaluate(() => document.fonts.ready.then(() => true))
+      await page.screenshot({ path: resolve(screenshots, scene + '-' + (width === 1440 ? 'desktop' : 'mobile') + '.png'), animations: 'disabled' })
+    }
+    await posScreenshot('pos-cream')
+    await main.getByRole('button', { name: /بن التجربة/ }).click()
+    const weightDialog = page.getByRole('dialog', { name: /اختيار الوزن/ })
+    await weightDialog.getByRole('button', { name: '250 جم' }).click()
+    await weightDialog.getByRole('combobox').selectOption({ label: 'كجم' })
+    await weightDialog.getByRole('textbox').fill('٠٫٢٥٠')
+    await posScreenshot('weight-selector')
+    await weightDialog.getByRole('button', { name: 'إغلاق' }).click()
+    await page.getByRole('button', { name: 'الوضع الداكن' }).click()
+    await posScreenshot('pos-espresso')
+    await main.getByRole('button', { name: 'إتمام الدفع' }).click()
+    const checkout = page.getByRole('dialog', { name: 'إتمام الدفع' })
+    const cash = checkout.getByRole('textbox', { name: 'المبلغ المستلم' })
+    await cash.fill('100')
+    await checkout.getByRole('button', { name: 'تأكيد الدفع' }).click()
+    await checkout.getByRole('alert').waitFor()
+    assert.equal(await cash.inputValue(), '100')
+    await cash.fill('150')
+    await posScreenshot('checkout')
+    await checkout.getByRole('button', { name: 'تأكيد الدفع' }).click()
+    const receipt = page.locator('.receipt')
+    await receipt.waitFor()
+    await main.getByRole('combobox', { name: 'عرض الورق' }).selectOption('58')
+    assert.equal(await receipt.getAttribute('data-width'), '58')
+    await posScreenshot('receipt-arabic-58')
+    if (screenshots && width === 1440) {
+      const pdf = await page.pdf({ path: resolve(screenshots, 'synthetic-receipt-58mm.pdf'), preferCSSPageSize: true })
+      assert.ok(pdf.length > 1024)
+    }
+    await page.getByRole('button', { name: 'اللغة: English' }).click()
+    await main.getByRole('combobox', { name: 'Paper width' }).selectOption('80')
+    await receipt.getByText('Synthetic coffee').waitFor()
+    await posScreenshot('receipt-english-80')
+    if (screenshots && width === 1440) {
+      const pdf = await page.pdf({ path: resolve(screenshots, 'synthetic-receipt-80mm.pdf'), preferCSSPageSize: true })
+      assert.ok(pdf.length > 1024)
+    }
+    await main.getByRole('button', { name: 'Print or save PDF' }).click()
+    await main.getByText(/Could not open printing/).waitFor()
+    await main.getByRole('button', { name: 'Cancel invoice' }).click()
+    const administrative = page.getByRole('dialog', { name: 'Cancel invoice' })
+    await administrative.getByText('Net sales reduction', { exact: false }).waitFor()
+    await posScreenshot('invoice-cancellation')
+    await administrative.getByRole('button', { name: 'Dismiss' }).click()
+    await main.getByRole('button', { name: 'Delete invoice' }).click()
+    await page.getByRole('dialog', { name: 'Delete invoice' }).waitFor()
+    await posScreenshot('invoice-deletion')
+    await page.getByRole('dialog', { name: 'Delete invoice' }).getByRole('button', { name: 'Dismiss' }).click()
+    assert.equal(await receipt.isVisible(), true)
+    await main.getByRole('link', { name: 'Invoices', exact: true }).click()
+    await main.getByRole('link', { name: /#1/ }).waitFor()
+    await page.getByRole('button', { name: 'Language: العربية' }).click()
+    await page.getByRole('button', { name: 'الوضع الفاتح' }).click()
+    await page.goto(origin + '/#/')
+    await main.getByRole('heading', {name: 'صافي الربح التقديري'}).waitFor()
+    await posScreenshot('dashboard-ar-cream')
+    await page.getByRole('button', {name: 'اللغة: English'}).click()
+    await page.getByRole('button', {name: 'Dark mode'}).click()
+    await main.getByRole('heading', {name: 'Estimated net profit'}).waitFor()
+    await posScreenshot('dashboard-en-espresso')
+    await page.goto(origin + '/#/purchases')
+    await main.getByRole('button', {name:'Add purchase'}).click()
+    await page.getByRole('dialog', {name:'Add purchase'}).getByRole('combobox', {name:'Inventory item'}).waitFor()
+    await posScreenshot('purchase-form')
+    await page.goto(origin + '/#/expenses')
+    await main.getByRole('button', {name:'Add expense'}).click()
+    await page.getByRole('dialog', {name:'Add expense'}).getByLabel('Description').waitFor()
+    await posScreenshot('expense-form')
+    await page.goto(origin + '/#/reports')
+    await main.getByRole('button', {name:'Profit summary'}).click()
+    await main.getByRole('heading', {name:'Estimated net profit'}).waitFor()
+    await posScreenshot('financial-report')
+    await page.goto(origin + '/#/products')
+    await main.getByRole('button', {name:'Ingredients and consumables'}).first().click()
+    await page.getByRole('dialog', {name:'Ingredients and consumables'}).getByRole('button', {name:'Add ingredient'}).waitFor()
+    await posScreenshot('ingredient-editor')
+    await page.keyboard.press('Escape')
+    await main.getByRole('button', {name:'Add product',exact:true}).click()
+    const productForm = page.getByRole('dialog', {name:'Add product'})
+    await productForm.getByLabel('Product type').selectOption('weight')
+    await posScreenshot('product-create-stock-source')
+    await productForm.getByLabel('Stock source').selectOption('existing')
+    await productForm.getByRole('combobox').filter({has:page.locator('option[value="beans-stock"]')}).selectOption('beans-stock')
+    await productForm.getByText(/1750/).waitFor()
+    await posScreenshot('product-link-existing-inventory')
+    await page.keyboard.press('Escape')
+    await main.getByRole('button', {name:'Delete item'}).first().click()
+    await page.getByRole('dialog', {name:'Delete item'}).waitFor()
+    await posScreenshot('owner-delete-product')
+    await page.goto(origin + '/#/catalog-archive')
+    await main.getByRole('button', {name:'Restore',exact:true}).waitFor()
+    await posScreenshot('owner-restore-product')
+    await page.goto(origin + '/#/monthly')
+    await main.getByText('Synthetic consumption', {exact:false}).waitFor()
+    await posScreenshot('monthly-account-statement')
+    await page.goto(origin + '/#/')
+    await page.getByRole('button', {name:'Language: العربية'}).click()
+    await page.getByRole('button', {name:'الوضع الفاتح'}).click()
+    await page.goto(origin + '/#/beans')
+    await main.getByRole('heading', { name: 'البن', exact: true }).waitFor()
+    await main.getByRole('heading', { name: 'بن التجربة' }).waitFor()
+    await posScreenshot('beans-catalog')
+    await main.getByRole('link', { name: 'حركات المخزون' }).click()
+    await main.getByText(/رصيد افتتاحي/).waitFor()
+    await posScreenshot('stock-movements')
+    await page.goto(origin + '/#/products')
+    await main.getByRole('heading', { name: 'بن التجربة' }).waitFor()
+    await posScreenshot('product-management')
+    await page.goto(origin + '/#/settings')
+    await main.getByRole('button', { name: 'تحميل البيانات التجريبية' }).click()
+    const demoDialog = page.getByRole('dialog', { name: 'إدارة البيانات التجريبية' })
+    await demoDialog.waitFor()
+    await posScreenshot('demo-management')
+    await demoDialog.getByRole('button', { name: 'إغلاق' }).click()
     if (width === 1440) {
       await page.goto(origin + '/#/settings')
       await page.getByRole('button', { name: 'مستخدم جديد' }).click()

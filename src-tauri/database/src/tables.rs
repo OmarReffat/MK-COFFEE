@@ -40,6 +40,8 @@ pub struct CafeTable {
     pub out_of_service: bool,
     pub created_at: String,
     pub updated_at: String,
+    pub order_total_minor: Option<i64>,
+    pub order_opened_at: Option<String>,
 }
 
 pub(crate) fn seed(connection: &mut Connection) -> crate::Result<()> {
@@ -79,9 +81,18 @@ fn read(tx: &Transaction<'_>) -> crate::Result<Vec<CafeTable>> {
             out_of_service: row.get(4)?,
             created_at: row.get(5)?,
             updated_at: row.get(6)?,
+            order_total_minor: None,
+            order_opened_at: None,
         })
     })?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+    let mut tables = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+    for table in &mut tables {
+        if let Some((total, opened)) = crate::pos::table_activity(tx, &table.id)? {
+            table.order_total_minor = Some(total);
+            table.order_opened_at = Some(opened);
+        }
+    }
+    Ok(tables)
 }
 
 fn mutate(
@@ -105,6 +116,21 @@ fn mutate(
             )?
         {
             return Ok(Err(AuthError::UnknownTable));
+        }
+    }
+
+    let blocking_id = match &action {
+        TableAction::SetService {
+            id,
+            out_of_service: true,
+        }
+        | TableAction::SetActive { id, active: false }
+        | TableAction::Delete { id } => Some(id),
+        _ => None,
+    };
+    if let Some(id) = blocking_id {
+        if crate::pos::table_order(tx, id)?.is_some() {
+            return Ok(Err(AuthError::OccupiedTable));
         }
     }
 
@@ -394,7 +420,7 @@ mod tests {
                     Err(AuthError::Forbidden)
                 );
             }
-            member.lock().unwrap();
+            member.logout().unwrap();
             assert_eq!(
                 member.table_action(TableAction::Read),
                 Err(AuthError::Locked)

@@ -1,6 +1,11 @@
 pub mod auth;
 pub mod backup;
+pub mod catalog;
+pub mod demo;
 pub mod legacy;
+pub mod pos;
+pub mod shop;
+pub mod stock;
 pub mod tables;
 
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
@@ -21,6 +26,13 @@ const MIGRATIONS: &[&str] = &[
     include_str!("004_permissions.sql"),
     include_str!("005_legacy.sql"),
     include_str!("006_tables.sql"),
+    include_str!("007_pos.sql"),
+    include_str!("008_stock.sql"),
+    include_str!("009_invoice_admin.sql"),
+    include_str!("010_shop.sql"),
+    include_str!("011_cash_close.sql"),
+    include_str!("012_stock_links.sql"),
+    include_str!("013_monthly_accounts.sql"),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,6 +67,7 @@ pub struct Database {
     path: PathBuf,
     connection: Mutex<Option<Connection>>,
     process_lock: Mutex<Option<File>>,
+    _temporary: Option<tempfile::TempDir>,
 }
 
 impl Database {
@@ -63,7 +76,14 @@ impl Database {
             path: data_dir.join("mkcoffee.db"),
             connection: Mutex::new(None),
             process_lock: Mutex::new(None),
+            _temporary: None,
         }
+    }
+
+    pub fn temporary(directory: tempfile::TempDir) -> Self {
+        let mut db = Self::new(directory.path().to_owned());
+        db._temporary = Some(directory);
+        db
     }
 
     pub fn initialize(&self) -> Result<()> {

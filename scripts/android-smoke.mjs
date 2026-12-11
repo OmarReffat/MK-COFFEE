@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 import process from 'node:process'
+import { verifyNativeSale, verifyNativeStock } from './native-sale.mjs'
 
 const app = 'com.mkcoffee.pos'
 const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8', timeout: 30_000 }).trim()
@@ -28,6 +31,13 @@ const pid = adb('shell', 'pidof', app)
 assert.match(pid, /^\d+$/)
 const port = adb('forward', 'tcp:0', `localabstract:webview_devtools_remote_${pid}`)
 let socket
+function capture(name) {
+  const directory = process.env.MK_NATIVE_SCREENSHOT_DIR
+  if (!directory) return
+  mkdirSync(directory, { recursive: true })
+  const png = execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 8 * 1024 * 1024, timeout: 30_000 })
+  writeFileSync(join(directory, name + '.png'), png)
+}
 
 try {
   const target = await until(async () => {
@@ -70,7 +80,7 @@ try {
   }
 
   async function evaluate(expression) {
-    const result = await send('Runtime.evaluate', { expression, returnByValue: true })
+    const result = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
     assert.equal(result.exceptionDetails, undefined)
     return result.result.value
   }
@@ -132,12 +142,69 @@ try {
   await until(() => evaluate("document.querySelector('h1')?.textContent === 'الرئيسية'"), 'home after Tables')
   await tap('.profile summary')
   await evaluate(`[...document.querySelectorAll('button')].find((button) => button.textContent.trim() === 'قفل التطبيق').click()`)
-  await until(() => evaluate("Boolean(document.querySelector('input[name=username]'))"), 'lock screen')
-  await submit({ username: 'tester', password })
+  await until(() => evaluate("Boolean(document.querySelector('input[name=password]')) && !document.querySelector('input[name=username]')"), 'dedicated lock screen')
+  await submit({ password })
   await until(() => evaluate("document.querySelector('h1')?.textContent === 'الرئيسية'"), 'home after login')
+  const invoiceNumber = await verifyNativeSale(evaluate)
+  const printSpoolerAvailable = adb('shell', 'pm', 'list', 'packages', 'com.android.printspooler').includes('com.android.printspooler')
+  if (printSpoolerAvailable) {
+    await evaluate(`location.hash = '#/invoices?number=${invoiceNumber}'`)
+    await until(() => evaluate("Boolean(document.querySelector('.receipt'))"), 'the native sale receipt')
+    capture('android-receipt')
+    await evaluate("[...document.querySelectorAll('main button')].find(button => button.textContent.trim() === 'طباعة أو حفظ PDF').click()")
+    await until(() => /mResumedActivity.*com\.android\.printspooler|topResumedActivity.*com\.android\.printspooler/.test(adb('shell', 'dumpsys', 'activity', 'activities')), 'the Android system print dialog')
+    adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
+    await until(() => /mResumedActivity.*com\.mkcoffee\.pos|topResumedActivity.*com\.mkcoffee\.pos/.test(adb('shell', 'dumpsys', 'activity', 'activities')), 'the receipt after cancelling print')
+    assert.equal(await evaluate("Boolean(document.querySelector('.receipt'))"), true)
+    process.stdout.write('Android system print dialog launched and cancelled; receipt stayed available\n')
+  } else {
+    process.stdout.write('Android emulator image has no print spooler; system print UI was not exercised\n')
+  }
+  await verifyNativeStock(evaluate, password)
+  process.stdout.write('Android verified weighted checkout, stock reversal, session gating, and demo isolation\n')
+  await send('Page.reload', { ignoreCache: true })
+  await until(() => evaluate("Boolean(document.querySelector('.app-layout'))"), 'the authenticated shell after profile changes')
+  await evaluate("location.hash = '#/beans'")
+  await until(() => evaluate("Boolean(document.querySelector('.catalog-card'))"), 'the native beans catalog')
+  capture('android-beans')
+  await evaluate("location.hash = '#/inventory'")
+  await until(() => evaluate("Boolean(document.querySelector('main .table-grid'))"), 'the native inventory cards')
+  capture('android-inventory')
+  const demo = await evaluate(`window.__TAURI_INTERNALS__.invoke('demo_action', {load:true,password:${JSON.stringify(password)}})`)
+  assert.equal(demo, true)
+  await send('Page.reload', { ignoreCache: true })
+  async function shot(route, selector, name) {
+    await evaluate(`location.hash = ${JSON.stringify('#' + route)}`)
+    await until(() => evaluate(`Boolean(document.querySelector(${JSON.stringify(selector)}))`), name)
+    assert.equal(await evaluate("document.documentElement.scrollWidth === innerWidth"), true)
+    capture(name)
+  }
+  await shot('/', '.shop-kpi', 'android-demo-dashboard-ar-cream')
+  await evaluate(`document.querySelector('.shell-header button[aria-label="اللغة: English"]').click()`)
+  await evaluate(`document.querySelector('.shell-header button[aria-label="Dark mode"]').click()`)
+  await shot('/', '.shop-kpi', 'android-demo-dashboard-en-espresso')
+  await shot('/inventory', 'main .table-grid li', 'android-demo-inventory')
+  await shot('/purchases', 'main details', 'android-demo-purchases')
+  await shot('/expenses', 'main details', 'android-demo-expenses')
+  await shot('/reports', '.shop-kpi', 'android-demo-reports')
+  await shot('/products', '.catalog-card', 'android-demo-products')
+  await evaluate("[...document.querySelectorAll('.catalog-card button')].find(button=>button.textContent.trim()==='Ingredients and consumables').click()")
+  await until(() => evaluate("Boolean(document.querySelector('dialog[open] button.ui-button.w-fit'))"), 'native ingredient editor')
+  capture('android-demo-ingredient-editor')
   const origin = await evaluate('location.origin')
+  // Tauri uses a local channel fetch for responses too large for direct evaluation.
+  const channelFetch = await evaluate("window.__TAURI_INTERNALS__.convertFileSrc('plugin:__TAURI_CHANNEL__|fetch', 'ipc')")
+  const allowedRequests = [
+    'auth_action', 'table_action', 'catalog_action', 'pos_action', 'print_receipt',
+    'stock_action', 'shop_action', 'invoice_admin_action', 'net_sales', 'demo_status', 'demo_action',
+  ]
   assert.ok(requests.length > 0, 'Expected WebView resource requests')
-  assert.ok(requests.every((url) => url.startsWith(origin + '/') || url.startsWith('data:') || /^(?:ipc:\/\/localhost|http:\/\/ipc\.localhost)\/(?:auth_action|table_action)(?:[?#]|$)/.test(url)))
+  const unexpected = requests.filter(url => {
+    if (url.startsWith(origin + '/') || url.startsWith('data:') || url === channelFetch) return false
+    const ipc = /^(?:ipc:\/\/localhost|http:\/\/ipc\.localhost)\/([\w]+)(?:[?#]|$)/.exec(url)
+    return !ipc || !allowedRequests.includes(ipc[1])
+  })
+  assert.equal(unexpected.length, 0, 'Expected only local WebView resources and explicitly allowed Tauri IPC calls')
   process.stdout.write('Android debug APK installed and started in airplane mode; hardware Back and local resources verified\n')
 } finally {
   socket?.close()

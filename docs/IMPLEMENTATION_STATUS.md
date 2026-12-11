@@ -91,3 +91,55 @@ Tables now has a responsive grid, status counts, status filters, and permission-
 Schema 6 extends the existing table records and preserves their IDs and order links. A newly created database starts with eight tables. Existing databases and restored backups keep their table records, including intentionally empty configurations. The restore path validates schema 5 backups against their original definition and migrates the staging copy before replacement. The existing plaintext database and backup format remain in use.
 
 The Tables smoke suite exercises Cream and Espresso layouts at 320, 390, and 1440 px, Arabic and English, role-specific controls, form validation, state transitions, and Back handling. Native CI exercises persisted defaults, Android Back, and table records in cross-platform backup fixtures. Hosted runtime outcomes are tracked on the phase pull request.
+
+## Phase 03.3 — POS, Drinks Catalog, Orders and Invoices
+
+The local catalog, POS, open orders, invoice history, and receipt views are wired to native transactions. Checkout snapshots completed sales and records a local cash, card or electronic payment. Open orders drive table occupancy. Schema 7 preserves previous records and stages older backups before replacement. Product images live in the database snapshot. See [architecture](ARCHITECTURE.md) for amount rules, invoice numbering, permissions and printing limitations.
+
+Thermal layouts are presented at 58 mm and 80 mm with high-contrast output. Native print destinations depend on WebView2 or Android PrintManager. CI covers the packaged order and checkout IPC workflows and database portability. Physical thermal output and driver-specific paper handling require device verification. Coffee beans and weight-based sales remain outside this phase.
+
+## Phase 03.4 checkpoints 01–02 — Navigation and session lock
+
+Change Password is an authenticated route within the shared shell. Its dashboard link and the existing service navigation remain available. Account Settings opens the authorized settings route from the profile menu. Locking removes the active native session and keeps only the suspended account ID. The locked screen resolves the current account and roles. Unlock checks the current password and grants. Leaving the lock screen to switch accounts clears the suspended identity. The webview unmounts protected screens and retains only the intended route for an authorized unlock. Persisted orders remain available.
+
+### Checkpoints 03–06 — Shared stock and weighed sales
+
+Schema 8 extends products and the existing inventory ledger. Existing products migrate to Regular. Stock-tracked and weighed products share an inventory record. The reserved quantity is derived from persisted open order lines. Checkout records physical movements in the same transaction as payment. The Beans view uses the catalog and stock history. The cashier may select a preset weight or enter grams or kilograms. Rust prices the total line from its snapshot per-kilogram price and rounds half up to a piastre.
+
+### Checkpoint 07 — Paid invoice administration
+
+Schema 9 records paid, cancelled and deleted invoice states and creates an append-only administration record for each cancellation or deletion. The Owner must verify their password and submit a reason. A return links to actual original stock deductions, with one restoration reference per deduction. The existing invoice number, item snapshots and payment survive. Normal history hides deleted invoices and net sales include only paid invoices. Owners can inspect deleted receipts, which cannot be printed through the receipt action.
+
+### Checkpoint 08 — Isolated demo mode
+
+The Settings action requires the Owner password and creates an isolated temporary SQLite database. It seeds 50 products, five open orders, 50 issued invoices, and stock and administration events through the same native sales commands. Demo actions never act on the production connection. Backup, restore and legacy import operate only in the production profile. Repeated entry into an active demo does not reseed data. Removal drops the demo database and returns to production sign-in.
+
+### Checkpoints 09–14 — Compatibility and verification
+
+Migrations 8 and 9 are additive. A synthetic Phase 03.3 schema 7 backup was restored locally and upgraded to schema 9. It retained the regular product, open order, and invoice without introducing stock for the legacy sale. The hosted portability fixture covers a mixed order, reservations, issued and deleted receipts, and the financial and stock movements after restoration. SQLite and portable backups remain plaintext.
+
+ESLint, strict TypeScript, the Vite production build, nine Vitest tests, Rust formatting, Clippy, and 25 database tests passed. Offline Chromium smoke covered 320, 390 and 1440 px in Arabic and English and both themes. The screenshot artifact includes product and bean catalogs, weight input, stock movements, invoice administration, demo controls and both receipt formats.
+
+The [hosted workflow](https://github.com/OmarReffat/MK-COFFEE/actions/workflows/foundation.yml) builds the NSIS installer and both Android profiles, then runs Windows UI Automation, Android offline emulator checks, and cross-platform backup restoration. The signed debug APK is intended for testing. Physical device, clean NSIS installation, and physical thermal printer verification are pending.
+
+## Phase 04 — Connected inventory and shop finances
+
+Schema 10 extends the shared inventory ledger with internal items, editable categories, package conversions, optional POS consumables, ingredient snapshots, exact reservations, and cost snapshots. Purchases, expenses, cash entries, and reporting use native authorization and transactions. Existing products keep their recipes empty until configured. Checkout applies dine-in and takeaway conditions and snapshots costs and the category. Owner invoice administration can return all eligible recorded deductions, only direct stock, or no stock.
+
+The dashboard draws financial totals, cash movements, live order and stock information, recent activity, and product performance from SQLite. Profit excludes purchase spending, flags incomplete costs, and includes known inventory losses. Actual cash refunds require a separate Owner confirmation. Reports and ledgers use a native CSV save picker.
+
+Schema 11 snapshots expected cash when an Owner records a closing count. Local tests cover carry-forward and independently confirmed cash refunds. Local tests also cover the specified mixed tea and retail sale, takeaway-only shortage, shared beans, rollback, preserved open-order ingredients, duplicate submissions and reversals, package conversion, and the 1,000 EGP sales scenario with 700 EGP gross profit, 600 EGP estimated net profit, and 500 EGP cash flow. Windows, Android and two-way restore checks are tracked in the Phase 04 workflow. Physical printers, a clean NSIS installation, and physical device verification remain pending. SQLite and portable backups remain plaintext.
+
+The first Phase 04 hosted run created the Windows schema 11 fixture, but GitHub's artifact storage quota prevented its upload. The workflow now transfers signed smoke-test inputs and synthetic backup fixtures between jobs via exact per-run cache keys. Public build and screenshot uploads still fail the workflow when GitHub rejects them.
+
+Phase 04 release recovery uses the original verified run cache. Temporary Actions downloads expire after one day.
+
+### Private menu starter handover
+
+Generated two schema 11 production-profile starter backups from the supplied café menu. The clean backup contains the catalog, offline product images and estimated stock configuration. The sample backup adds synthetic trading activity. Restored both through the released Phase 04 database backend and tested weighed, prepared takeaway and direct-stock sales on separate copies. The native Windows and Android file-picker flows were outside this verification. Backups and account handover files remain outside the public repository and release.
+
+## Phase 04.1 shop management and monthly accounts
+
+The product editor can create dedicated stock or use an existing inventory item's balance. Schema 12 preserves existing direct links and adds shared links and catalog archival. The Owner can inspect dependencies, archive records with history, restore them, and reconcile duplicate stock using an explicitly counted balance. Schema 13 adds authorized staff consumption at snapshotted cost and separately recorded settlements. Monthly consumption is excluded from retail sales, and only cash settlements increase the till.
+
+Native package and restore results are tracked by the Phase 04.1 delivery workflow. Monthly statements support CSV export and use the native receipt printing path after checking statement access. Physical printer and Android print service behavior must be verified separately.

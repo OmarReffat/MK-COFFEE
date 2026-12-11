@@ -33,6 +33,27 @@ pub enum AuthError {
     UnknownTable,
     TableHasHistory,
     InactiveTable,
+    OccupiedTable,
+    InvalidCatalog,
+    InsufficientStock,
+    InvalidStock,
+    MissingCost,
+    StockTypeLocked,
+    CatalogInUse,
+    InvalidImage,
+    ProductUnavailable,
+    OrderMissing,
+    OrderClosed,
+    StaleOrder,
+    EmptyOrder,
+    InvalidQuantity,
+    InvalidDiscount,
+    InvalidPayment,
+    InsufficientCash,
+    InvalidReason,
+    InvalidFilter,
+    TotalLimit,
+    PrintUnavailable,
 }
 
 impl From<DatabaseError> for AuthError {
@@ -54,6 +75,10 @@ pub struct User {
 pub enum Status {
     Setup,
     Locked,
+    ScreenLocked {
+        user: User,
+        roles: Vec<String>,
+    },
     Authenticated {
         user: User,
         permissions: Vec<String>,
@@ -69,6 +94,7 @@ struct Session {
 #[derive(Default)]
 pub(crate) struct Runtime {
     session: Option<Session>,
+    suspended_id: Option<String>,
     failures: u32,
     retry_at: Option<Instant>,
 }
@@ -145,22 +171,45 @@ impl Auth {
             .runtime
             .lock()
             .map_err(|_| AuthError::DatabaseUnavailable)?;
-        if runtime.retry_at.is_some_and(|retry| retry > Instant::now()) {
-            return Err(AuthError::TryLater);
+        if runtime.suspended_id.is_some() {
+            return Err(AuthError::Locked);
         }
         if runtime.session.is_some() {
             return self.active_status(&mut runtime, false);
         }
         let username = normalize_username(username).unwrap_or_default();
+        self.authenticate(&mut runtime, &username, false, password)
+    }
+
+    pub fn unlock(&self, password: &str) -> Result<Status> {
+        let mut runtime = self
+            .runtime
+            .lock()
+            .map_err(|_| AuthError::DatabaseUnavailable)?;
+        let id = runtime.suspended_id.clone().ok_or(AuthError::Locked)?;
+        self.authenticate(&mut runtime, &id, true, password)
+    }
+
+    fn authenticate(
+        &self,
+        runtime: &mut Runtime,
+        key: &str,
+        unlock: bool,
+        password: &str,
+    ) -> Result<Status> {
+        if runtime.retry_at.is_some_and(|retry| retry > Instant::now()) {
+            return Err(AuthError::TryLater);
+        }
         let candidate = self.db.transaction(|tx| {
-            Ok(tx.query_row(
-                "SELECT id, display_name, password_hash, active, security_revision FROM users WHERE username = ?1",
-                [&username],
-                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, bool>(3)?, row.get::<_, i64>(4)?)),
-            ).optional()?)
+            let query = if unlock {
+                "SELECT id,display_name,password_hash,active,security_revision,username FROM users WHERE id=?1"
+            } else {
+                "SELECT id,display_name,password_hash,active,security_revision,username FROM users WHERE username=?1"
+            };
+            Ok(tx.query_row(query, [key], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, bool>(3)?, row.get::<_, i64>(4)?, row.get::<_, String>(5)?))).optional()?)
         })?;
         if password.len() <= 256 {
-            if let Some((id, display_name, hash, true, revision)) = candidate {
+            if let Some((id, display_name, hash, true, revision, username)) = candidate {
                 if verify_password(password, &hash) {
                     let replacement = if needs_upgrade(&hash) {
                         Some(hash_password(password)?)
@@ -176,7 +225,7 @@ impl Auth {
                         if let Some(replacement) = replacement.as_ref() {
                             tx.execute("UPDATE users SET password_hash = ?1 WHERE id = ?2", params![replacement, id])?;
                         }
-                        audit(tx, &id, "session.login")?;
+                        audit(tx, &id, if unlock { "session.unlocked" } else { "session.login" })?;
                         Ok(true)
                     })?;
                     if valid {
@@ -189,7 +238,7 @@ impl Auth {
                             session: Some(Session::new(user.clone(), revision)),
                             ..Runtime::default()
                         };
-                        return self.active_status(&mut runtime, false);
+                        return self.active_status(runtime, false);
                     }
                 }
             } else {
@@ -222,7 +271,40 @@ impl Auth {
             .runtime
             .lock()
             .map_err(|_| AuthError::DatabaseUnavailable)?;
+        if let Some(session) = runtime.session.take() {
+            runtime.suspended_id = Some(session.user.id);
+        }
+        self.locked_status(&mut runtime)
+    }
+
+    pub fn logout(&self) -> Result<Status> {
+        let mut runtime = self
+            .runtime
+            .lock()
+            .map_err(|_| AuthError::DatabaseUnavailable)?;
         runtime.session = None;
+        runtime.suspended_id = None;
+        Ok(Status::Locked)
+    }
+
+    fn locked_status(&self, runtime: &mut Runtime) -> Result<Status> {
+        let Some(id) = runtime.suspended_id.as_deref() else {
+            return Ok(Status::Locked);
+        };
+        let locked = self.db.transaction(|tx| {
+            let user = tx.query_row(
+                "SELECT id,username,display_name FROM users WHERE id=?1 AND active=1",
+                [id], |r| Ok(User { id:r.get(0)?,username:r.get(1)?,display_name:r.get(2)? }),
+            ).optional()?;
+            let Some(user) = user else { return Ok(None); };
+            let mut roles = tx.prepare("SELECT r.code FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=?1 ORDER BY r.code")?;
+            let roles = roles.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            Ok(Some(Status::ScreenLocked { user, roles }))
+        })?;
+        if let Some(locked) = locked {
+            return Ok(locked);
+        }
+        runtime.suspended_id = None;
         Ok(Status::Locked)
     }
 
@@ -276,7 +358,7 @@ impl Auth {
 
     fn active_status(&self, runtime: &mut Runtime, activity: bool) -> Result<Status> {
         let Some(session) = runtime.session.as_mut() else {
-            return Ok(Status::Locked);
+            return self.locked_status(runtime);
         };
         let permissions = self.db.transaction(|tx| {
             if session_valid(tx, session)? {
@@ -286,8 +368,8 @@ impl Auth {
             }
         })?;
         let Some(permissions) = permissions else {
-            runtime.session = None;
-            return Ok(Status::Locked);
+            runtime.suspended_id = runtime.session.take().map(|session| session.user.id);
+            return self.locked_status(runtime);
         };
         if activity {
             session.last_activity = SystemTime::now();
@@ -370,7 +452,7 @@ pub(crate) fn valid_password_hash(hash: &str) -> bool {
     PasswordHash::new(hash).is_ok_and(|parsed| bounded_hash(&parsed))
 }
 
-fn verify_password(password: &str, hash: &str) -> bool {
+pub(crate) fn verify_password(password: &str, hash: &str) -> bool {
     PasswordHash::new(hash).is_ok_and(|parsed| {
         bounded_hash(&parsed)
             && Argon2::default()
@@ -431,7 +513,7 @@ mod tests {
             auth.login("OWNER", &updated),
             Ok(Status::Authenticated { .. })
         ));
-        assert_eq!(auth.lock(), Ok(Status::Locked));
+        assert_eq!(auth.logout(), Ok(Status::Locked));
         assert_eq!(auth.status(true), Ok(Status::Locked));
     }
 
@@ -450,7 +532,20 @@ mod tests {
             .as_mut()
             .unwrap()
             .last_activity = SystemTime::now() - Duration::from_secs(301);
-        assert_eq!(auth.status(true), Ok(Status::Locked));
+        assert!(matches!(auth.status(true), Ok(Status::ScreenLocked { .. })));
+        assert!(matches!(auth.administration(), Err(AuthError::Locked)));
+        assert_eq!(auth.login("owner", &password), Err(AuthError::Locked));
+        assert_eq!(
+            auth.unlock("wrong fixture password"),
+            Err(AuthError::InvalidCredentials)
+        );
+        assert!(matches!(
+            auth.unlock(&password),
+            Ok(Status::Authenticated { .. })
+        ));
+        assert!(matches!(auth.lock(), Ok(Status::ScreenLocked { .. })));
+        assert_eq!(auth.logout(), Ok(Status::Locked));
+        assert_eq!(auth.unlock(&password), Err(AuthError::Locked));
         for _ in 0..3 {
             assert_eq!(
                 auth.login("unknown", &password),
@@ -703,7 +798,7 @@ impl Auth {
             operation(tx, &session.user.id)
         })?;
         if matches!(result, Err(AuthError::Locked)) {
-            runtime.session = None;
+            runtime.suspended_id = runtime.session.take().map(|session| session.user.id);
         }
         result
     }
