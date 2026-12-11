@@ -4,6 +4,7 @@ pub mod catalog;
 pub mod demo;
 pub mod legacy;
 pub mod pos;
+pub mod shop;
 pub mod stock;
 pub mod tables;
 
@@ -28,6 +29,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("007_pos.sql"),
     include_str!("008_stock.sql"),
     include_str!("009_invoice_admin.sql"),
+    include_str!("010_shop.sql"),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

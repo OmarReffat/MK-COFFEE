@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 pub(crate) const MAX_MINOR: i64 = 9_000_000_000_000;
+use crate::shop;
 use crate::stock::{self, UNIT};
 const MAX_LINES: usize = 250;
 const INVOICE_PAGE: i64 = 25;
@@ -38,7 +39,7 @@ pub enum Method {
 }
 
 impl Method {
-    fn code(self) -> &'static str {
+    pub(crate) fn code(self) -> &'static str {
         match self {
             Self::Cash => "cash",
             Self::Card => "card",
@@ -65,6 +66,25 @@ pub enum PosAction {
         table_id: Option<String>,
         revision: i64,
         product_id: String,
+        quantity: i64,
+    },
+    Availability {
+        id: String,
+        table_id: Option<String>,
+        revision: i64,
+        product_id: String,
+        quantity: i64,
+    },
+    Fulfillment {
+        id: String,
+        revision: i64,
+        table_id: Option<String>,
+    },
+    ExtraOptions,
+    Extra {
+        id: String,
+        revision: i64,
+        item_id: String,
         quantity: i64,
     },
     Note {
@@ -122,6 +142,14 @@ pub struct Line {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct Extra {
+    id: String,
+    name: String,
+    unit: String,
+    quantity: i64,
+}
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Order {
     pub id: String,
     pub table_id: Option<String>,
@@ -133,6 +161,7 @@ pub struct Order {
     pub discount_kind: String,
     pub discount_value: i64,
     pub lines: Vec<Line>,
+    pub extras: Vec<Extra>,
     pub totals: Totals,
     #[serde(skip)]
     status: String,
@@ -171,6 +200,8 @@ pub enum PosResponse {
     Orders(Vec<Order>),
     Invoice(Invoice),
     History(Vec<InvoiceSummary>),
+    ExtraOptions(Vec<Extra>),
+    Shortage(Option<String>),
 }
 
 fn totals(lines: &[Line], kind: &str, value: i64) -> Result<Totals, AuthError> {
@@ -214,7 +245,7 @@ fn order(tx: &Transaction<'_>, id: &str) -> crate::Result<Result<Order, AuthErro
         [id], |r| Ok(Order {
             id:id.to_owned(),status:r.get(0)?,table_id:r.get(1)?,table_name:r.get(2)?,table_number:r.get(3)?,opened_at:r.get(4)?,
             note:r.get(5)?,revision:r.get(6)?,discount_kind:r.get(7)?,discount_value:r.get(8)?,
-            lines:Vec::new(),totals:Totals { subtotal_minor:0,discount_minor:0,total_minor:0 },
+            lines:Vec::new(),extras:Vec::new(),totals:Totals { subtotal_minor:0,discount_minor:0,total_minor:0 },
         }),
     ).optional()?;
     let Some(mut record) = record else {
@@ -241,6 +272,11 @@ fn order(tx: &Transaction<'_>, id: &str) -> crate::Result<Result<Order, AuthErro
             measure,
         });
     }
+    let mut extras = tx.prepare("SELECT e.item_id,s.name,u.symbol,e.quantity FROM order_extras e
+        JOIN inventory_items s ON s.id=e.item_id JOIN units u ON u.id=s.unit_id WHERE e.order_id=?1 ORDER BY s.name")?;
+    record.extras = extras
+        .query_map([id], extra_row)?
+        .collect::<rusqlite::Result<_>>()?;
     match totals(&record.lines, &record.discount_kind, record.discount_value) {
         Ok(totals) => {
             record.totals = totals;
@@ -248,6 +284,28 @@ fn order(tx: &Transaction<'_>, id: &str) -> crate::Result<Result<Order, AuthErro
         }
         Err(error) => Ok(Err(error)),
     }
+}
+
+fn extra_row(row: &Row<'_>) -> rusqlite::Result<Extra> {
+    Ok(Extra {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        unit: row.get(2)?,
+        quantity: row.get(3)?,
+    })
+}
+
+pub(crate) fn unpaid_total(tx: &Transaction<'_>) -> crate::Result<i64> {
+    let mut query = tx.prepare("SELECT id FROM orders WHERE status='open'")?;
+    let ids = query.query_map([], |r| r.get::<_, String>(0))?;
+    let mut total = 0_i64;
+    for id in ids {
+        let row = order(tx, &id?)?.map_err(|_| crate::DatabaseError::IntegrityFailure)?;
+        total = total
+            .checked_add(row.totals.total_minor)
+            .ok_or(crate::DatabaseError::IntegrityFailure)?;
+    }
+    Ok(total)
 }
 
 pub(crate) fn table_order(tx: &Transaction<'_>, table_id: &str) -> crate::Result<Option<String>> {
@@ -308,12 +366,8 @@ struct LineChange {
     quantity: i64,
 }
 
-fn line_changed(
-    tx: &Transaction<'_>,
-    id: &str,
-    product: &str,
-) -> crate::Result<Result<PosResponse, AuthError>> {
-    if stock::balance(tx, product)?.is_some_and(|balance| balance.available < 0) {
+fn line_changed(tx: &Transaction<'_>, id: &str) -> crate::Result<Result<PosResponse, AuthError>> {
+    if shop::shortage(tx, id)?.is_some() {
         return Ok(Err(AuthError::InsufficientStock));
     }
     changed(tx, id)
@@ -359,6 +413,11 @@ fn set_line(
             {
                 if quantity == 0 {
                     tx.execute("DELETE FROM order_items WHERE order_id=?1 AND variant_id IN (SELECT id FROM product_variants WHERE product_id=?2 AND pos_unit=1)",params![id,product_id])?;
+                    tx.execute(
+                        "DELETE FROM order_extras WHERE order_id=?1
+                        AND NOT EXISTS(SELECT 1 FROM order_items WHERE order_id=?1)",
+                        [&id],
+                    )?;
                 } else {
                     if quantity > existing.quantity && !tx.query_row(
                         "SELECT EXISTS(SELECT 1 FROM products p JOIN product_categories c ON c.id=p.category_id
@@ -366,7 +425,7 @@ fn set_line(
                     )? { return Ok(Err(AuthError::ProductUnavailable)); }
                     tx.execute("UPDATE order_items SET quantity_microunits=?1 WHERE order_id=?2 AND variant_id IN (SELECT id FROM product_variants WHERE product_id=?3 AND pos_unit=1)",params![quantity*UNIT,id,product_id])?;
                 }
-                return line_changed(tx, &id, &product_id);
+                return line_changed(tx, &id);
             }
             if current.lines.len() >= MAX_LINES || quantity == 0 {
                 return Ok(Err(AuthError::InvalidQuantity));
@@ -386,17 +445,19 @@ fn set_line(
         }
         Err(error) => return Ok(Err(error)),
     }
+    let line_id = Uuid::new_v4().to_string();
     let added = tx.execute(
         "INSERT INTO order_items(id,order_id,variant_id,quantity_microunits,unit_price_minor,pos_name,pos_translated_name,pos_unit_cost,sale_measure)
          SELECT ?1,?2,v.id,?3,v.price_minor,p.name,p.translated_name,p.cost_minor,CASE WHEN p.product_type='weight' THEN 'gram' ELSE 'unit' END
          FROM product_variants v JOIN products p ON p.id=v.product_id JOIN product_categories c ON c.id=p.category_id
          WHERE p.id=?4 AND v.pos_unit=1 AND p.active=1 AND c.active=1",
-        params![Uuid::new_v4().to_string(),id,quantity*UNIT,product_id],
+        params![line_id,id,quantity*UNIT,product_id],
     )?;
     if added == 0 {
         return Ok(Err(AuthError::ProductUnavailable));
     }
-    line_changed(tx, &id, &product_id)
+    shop::snapshot(tx, &line_id, &product_id)?;
+    line_changed(tx, &id)
 }
 
 const INVOICE_SELECT: &str =
@@ -504,6 +565,9 @@ fn checkout(
     if current.lines.is_empty() {
         return Ok(Err(AuthError::EmptyOrder));
     }
+    if shop::shortage(tx, id)?.is_some() {
+        return Ok(Err(AuthError::InsufficientStock));
+    }
     let due = current.totals.total_minor;
     let change = match (method, received) {
         (Method::Cash, Some(cash)) if (0..=MAX_MINOR).contains(&cash) => {
@@ -531,9 +595,11 @@ fn checkout(
         VALUES(?1,?2,?3,?4,strftime('%Y-%m-%dT%H:%M:%fZ','now'),?5,?6,1)",
         params![Uuid::new_v4().to_string(),invoice_id,due,method.code(),received,change])?;
     let mut source = tx.prepare(
-        "SELECT i.variant_id,i.pos_name,i.pos_translated_name,i.quantity_microunits,i.unit_price_minor,i.pos_unit_cost,i.sale_measure,v.product_id
-         FROM order_items i JOIN product_variants v ON v.id=i.variant_id WHERE i.order_id=?1 ORDER BY i.rowid")?;
+        "SELECT i.variant_id,i.pos_name,i.pos_translated_name,i.quantity_microunits,i.unit_price_minor,i.pos_unit_cost,i.sale_measure,i.id,c.name
+         FROM order_items i JOIN product_variants v ON v.id=i.variant_id
+         JOIN products p ON p.id=v.product_id LEFT JOIN product_categories c ON c.id=p.category_id WHERE i.order_id=?1 ORDER BY i.rowid")?;
     let mut rows = source.query([id])?;
+    let mut cumulative = 0_i64;
     while let Some(r) = rows.next()? {
         let quantity = r.get::<_, i64>(3)?;
         let price = r.get::<_, i64>(4)?;
@@ -545,14 +611,31 @@ fn checkout(
             quantity_microunits,unit_price_minor,total_minor,historical_cost_minor,sale_measure) VALUES(?1,?2,?3,?4,?5,?10,?6,?7,?8,?9,?11)",
             params![line_id,invoice_id,r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,Option<String>>(2)?,
                 quantity,price,total,r.get::<_,Option<i64>>(5)?,if measure=="gram"{"g"}else{"each"},measure])?;
-        stock::consume(
+        let cost = shop::consume(
             tx,
-            actor,
-            id,
-            &line_id,
-            &r.get::<_, String>(7)?,
-            quantity / UNIT,
+            shop::Consumption {
+                actor,
+                order: id,
+                invoice_line: &line_id,
+                order_line: &r.get::<_, String>(7)?,
+                fallback: r.get(5)?,
+                amount: quantity / UNIT,
+                weighed: measure == "gram",
+            },
         )?;
+        let discount = |subtotal| -> i64 {
+            if current.totals.subtotal_minor == 0 {
+                return 0;
+            }
+            let divisor = i128::from(current.totals.subtotal_minor);
+            ((i128::from(subtotal) * i128::from(current.totals.discount_minor) + divisor / 2)
+                / divisor) as i64
+        };
+        let prior = discount(cumulative);
+        cumulative += total;
+        let net = total - (discount(cumulative) - prior);
+        tx.execute("UPDATE invoice_items SET checkout_cost_minor=?2,category_snapshot=?3,checkout_net_minor=?4 WHERE id=?1",
+            params![line_id,cost,r.get::<_,Option<String>>(8)?,net])?;
     }
     tx.execute(
         "UPDATE orders SET status='completed',revision=revision+1 WHERE id=?1",
@@ -617,6 +700,90 @@ fn execute(
                 quantity,
             },
         ),
+        PosAction::Availability {
+            id,
+            table_id,
+            revision,
+            product_id,
+            quantity,
+        } => {
+            tx.execute_batch("SAVEPOINT availability")?;
+            let result = set_line(
+                tx,
+                actor,
+                LineChange {
+                    id: id.clone(),
+                    table_id,
+                    revision,
+                    product_id,
+                    quantity,
+                },
+            )?;
+            let shortage = if matches!(result, Err(AuthError::InsufficientStock)) {
+                shop::shortage(tx, &id)?
+            } else {
+                None
+            };
+            tx.execute_batch("ROLLBACK TO availability; RELEASE availability")?;
+            Ok(Ok(PosResponse::Shortage(shortage)))
+        }
+        PosAction::Fulfillment {
+            id,
+            revision,
+            table_id,
+        } => {
+            let current = match open_order(tx, &id, revision)? {
+                Ok(order) => order,
+                Err(error) => return Ok(Err(error)),
+            };
+            if current.table_id == table_id {
+                return Ok(Ok(PosResponse::Order(Some(current))));
+            }
+            if let Some(table) = &table_id {
+                if !table_available(tx, table)? {
+                    return Ok(Err(AuthError::InactiveTable));
+                }
+                if table_order(tx, table)?.is_some() {
+                    return Ok(Err(AuthError::OccupiedTable));
+                }
+            }
+            tx.execute(
+                "UPDATE orders SET table_id=?2 WHERE id=?1",
+                params![id, table_id],
+            )?;
+            audit_entity(tx, actor, "order.fulfillment", &id)?;
+            line_changed(tx, &id)
+        }
+        PosAction::ExtraOptions => {
+            let mut stmt=tx.prepare("SELECT s.id,s.name,u.symbol,0 FROM inventory_items s JOIN units u ON u.id=s.unit_id
+                WHERE s.active=1 AND s.optional_extra=1 AND s.product_id IS NULL ORDER BY s.name")?;
+            let rows = stmt
+                .query_map([], extra_row)?
+                .collect::<rusqlite::Result<_>>()?;
+            Ok(Ok(PosResponse::ExtraOptions(rows)))
+        }
+        PosAction::Extra {
+            id,
+            revision,
+            item_id,
+            quantity,
+        } => {
+            let current = match open_order(tx, &id, revision)? {
+                Ok(order) => order,
+                Err(error) => return Ok(Err(error)),
+            };
+            if current.lines.is_empty() || !(0..=10000).contains(&quantity) {
+                return Ok(Err(AuthError::InvalidQuantity));
+            }
+            if quantity==0 {
+                tx.execute("DELETE FROM order_extras WHERE order_id=?1 AND item_id=?2",params![id,item_id])?;
+            } else if tx.execute("INSERT INTO order_extras(order_id,item_id,quantity) SELECT ?1,id,?3 FROM inventory_items
+                WHERE id=?2 AND active=1 AND optional_extra=1 AND product_id IS NULL
+                ON CONFLICT(order_id,item_id) DO UPDATE SET quantity=excluded.quantity",params![id,item_id,quantity])?!=1 {
+                return Ok(Err(AuthError::InvalidStock));
+            }
+            line_changed(tx, &id)
+        }
         PosAction::Note { id, revision, note } => {
             if let Err(error) = open_order(tx, &id, revision)? {
                 return Ok(Err(error));
@@ -761,6 +928,11 @@ pub enum InvoiceAdminAction {
     DeletedInvoice {
         number: i64,
     },
+    ReverseDirect {
+        number: i64,
+        delete: bool,
+        reason: String,
+    },
     Reverse {
         number: i64,
         delete: bool,
@@ -774,6 +946,7 @@ pub struct ReturnItem {
     name: String,
     quantity: i64,
     measure: String,
+    direct: bool,
 }
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -786,6 +959,8 @@ pub struct ReversePreview {
 pub enum InvoiceAdminResponse {
     Preview(ReversePreview),
     History(Vec<InvoiceSummary>),
+    ExtraOptions(Vec<Extra>),
+    Shortage(Option<String>),
     Invoice(Box<Invoice>),
 }
 
@@ -816,14 +991,16 @@ impl Auth {
     ) -> Result<InvoiceAdminResponse, AuthError> {
         self.authorized(&["invoices.admin"],|tx,actor| {
             let Some((actor_name,hash))=owner_identity(tx,actor)? else {return Ok(Err(AuthError::Forbidden));};
+            let direct_only=matches!(action,InvoiceAdminAction::ReverseDirect{..});
+            let restore_stock=direct_only || matches!(action,InvoiceAdminAction::Reverse{restore_stock:true,..});
             match action {
                 InvoiceAdminAction::Preview { number }=>{
                     let Some((id,status,total))=invoice_identity(tx,number)? else{return Ok(Err(AuthError::OrderMissing));};
                     if status=="deleted" {return Ok(Err(AuthError::OrderClosed));}
-                    let items=stock::returnable(tx,&id)?.into_iter().map(|(id,_,quantity,name)|{
-                        let measure=tx.query_row("SELECT l.sale_measure FROM inventory_transactions m JOIN invoice_items l ON l.id=m.invoice_item_id WHERE m.id=?1",
-                            [id],|r|r.get(0))?;
-                        Ok(ReturnItem{name,quantity,measure})
+                    let items=stock::returnable(tx,&id)?.into_iter().map(|item|{
+                        let measure=tx.query_row("SELECT CASE WHEN u.symbol='g' THEN 'gram' WHEN u.symbol='ml' THEN 'ml' ELSE 'unit' END FROM inventory_transactions m JOIN inventory_items s ON s.id=m.inventory_item_id JOIN units u ON u.id=s.unit_id WHERE m.id=?1",
+                            [&item.id],|r|r.get(0))?;
+                        Ok(ReturnItem{name:item.name,quantity:item.quantity,measure,direct:item.direct})
                     }).collect::<rusqlite::Result<_>>()?;
                     Ok(Ok(InvoiceAdminResponse::Preview(ReversePreview{financial_reversal_minor:if status=="paid"{total}else{0},items})))
                 }
@@ -836,7 +1013,7 @@ impl Auth {
                     if invoice.summary.status!="deleted" {Err(AuthError::OrderMissing)}
                     else {Ok(InvoiceAdminResponse::Invoice(Box::new(invoice)))}
                 })),
-                InvoiceAdminAction::Reverse {number,delete,reason,restore_stock}=>{
+                InvoiceAdminAction::Reverse {number,delete,reason,..} | InvoiceAdminAction::ReverseDirect {number,delete,reason}=>{
                     let reason=reason.trim();
                     if reason.is_empty() || !valid_text(reason,300){return Ok(Err(AuthError::InvalidReason));}
                     if !password.is_some_and(|password|password.len()<=256 && crate::auth::verify_password(password,&hash)){
@@ -847,7 +1024,7 @@ impl Auth {
                         return Ok(invoice(tx,number)?.map(|invoice| InvoiceAdminResponse::Invoice(Box::new(invoice))));
                     }
                     let (status,action,movement)=if delete {("deleted","delete","delete_reversal")} else {("cancelled","cancel","cancel_reversal")};
-                    let restored=restore_stock && stock::return_invoice(tx,&id,actor,movement,reason)?;
+                    let restored=restore_stock && stock::return_invoice(tx,&id,actor,movement,reason,direct_only)?;
                     tx.execute("INSERT INTO invoice_admin_events(id,invoice_id,action,actor_id,actor_name,reason,restored_stock,financial_reversal_minor)
                         VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
                         params![Uuid::new_v4().to_string(),id,action,actor,actor_name,reason,restored,if prior=="paid"{total}else{0}])?;

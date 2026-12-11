@@ -55,3 +55,11 @@ The native boundary requires both `invoices.admin` and actual Owner role members
 ## Demo profile
 
 A demo profile uses a temporary SQLite directory and its own native authenticated session. The Owner password gates entry and removal. The application launches into production by default. Closing the demo releases its database only after any in-flight references are dropped. Production backup and staged import commands reject demo sessions. An abrupt process termination can leave a temporary demo directory containing example data, which the app does not reopen on startup.
+
+## Phase 04 shop operations
+
+The native shop service uses the existing SQLite connection, permission checks, and inventory ledger. Products and internal supplies can reference the same stock record. Open order requirements combine direct product quantities, snapshotted product ingredients, and explicit optional consumables. Moving an order between takeaway and a table changes its conditional reservations in one revision-checked transaction. Checkout writes consumption, payment, invoice and cost snapshots in the same transaction.
+
+Purchases are paid records with immutable package conversion and original cost snapshots. Weighted-average base unit costs use millionths of a piastre and integer half-up rounding. Unknown opening-stock cost stays unknown when blended with priced stock. Paid sales use available component costs, or the manual estimated product cost as a complete fallback. Uncosted lines and losses keep the relevant profit figures unavailable. Product profit allocates the invoice discount to each line by cumulative proportional rounding, so the allocated amounts sum to the original discount.
+
+Cash summaries retain original cash receipts after an accounting-only invoice cancellation. An Owner can record the actual return of cash as a separate event. Paid purchase and expense cancellations reverse these ledger effects on the cancellation business date. A daily closing becomes the next day's actual opening anchor. Reports use local business dates and show live counts separately.

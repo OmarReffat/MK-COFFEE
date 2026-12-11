@@ -153,6 +153,48 @@ fn seed_sales(auth: &Auth, table_id: String, name: &str, password: &str) {
     .unwrap();
 }
 
+fn seed_shop(auth: &Auth) {
+    use serde_json::json;
+    let result=auth.shop_action(serde_json::from_value(json!({"type":"save_item","item":{
+        "id":null,"name":"Cross-platform tea bags","translated":"","unit":"tea_bag","categoryId":"ingredients",
+        "notes":"","opening":0,"minimum":10,"packageSize":100,"active":true}})).unwrap()).unwrap();
+    let item = result["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["name"] == "Cross-platform tea bags")
+        .unwrap();
+    auth.shop_action(serde_json::from_value(json!({"type":"finance","request":{
+        "type":"purchase","id":Uuid::new_v4().to_string(),"date":"2026-12-05","supplier":"Synthetic supplier",
+        "reference":"PORTABLE","method":"cash","notes":"","lines":[{
+            "itemId":item["id"],"quantity":3,"unit":"box","packageSize":100,"total":60000
+        }]}})).unwrap()).unwrap();
+}
+
+fn verify_shop(auth: &Auth) {
+    use serde_json::json;
+    let list = auth
+        .shop_action(serde_json::from_value(json!({"type":"inventory"})).unwrap())
+        .unwrap();
+    let item = list["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["name"] == "Cross-platform tea bags")
+        .unwrap();
+    assert_eq!(item["physical"], 300);
+    assert_eq!(item["averageCostMicro"], 200000000);
+    let ledger = auth
+        .shop_action(
+            serde_json::from_value(json!({"type":"finance","request":{
+        "type":"purchases","from":"2026-12-05","to":"2026-12-05","search":"PORTABLE"}}))
+            .unwrap(),
+        )
+        .unwrap();
+    assert_eq!(ledger["total"], 60000);
+    assert_eq!(ledger["rows"][0]["lines"][0]["quantity"], 300);
+}
+
 fn main() {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let [operation, origin, directory, archive] = args.as_slice() else {
@@ -203,6 +245,7 @@ fn main() {
             })
             .unwrap();
             seed_sales(&auth, tables[0].id.clone(), &data, &credential);
+            seed_shop(&auth);
             let manifest = auth
                 .export_backup(|source| {
                     let mut destination = OpenOptions::new()
@@ -299,6 +342,7 @@ fn main() {
                 .invoice_admin(InvoiceAdminAction::DeletedInvoice { number: 2 }, None)
                 .is_ok());
             assert_eq!(auth.net_sales().unwrap(), 45000);
+            verify_shop(&auth);
             db.transaction(|tx| {
                 let expected = (data, 250000_i64, 2550_i64, 425_i64, "2026-12-05".to_owned(), "EGP".to_owned());
                 let actual = tx.query_row(

@@ -63,7 +63,8 @@ fn execute(app: &tauri::AppHandle, request: Request) -> Result<Response, BackupF
             else {
                 return Ok(Response::Cancelled);
             };
-            let manifest = auth.export_backup(|contents| publish(app, contents, destination))?;
+            let manifest =
+                auth.export_backup(|contents| publish(app, contents, destination, "mkb"))?;
             Ok(Response::Created { manifest })
         }
         Request::Inspect => {
@@ -120,17 +121,18 @@ fn execute(app: &tauri::AppHandle, request: Request) -> Result<Response, BackupF
     }
 }
 
-fn publish(
+pub(crate) fn publish(
     app: &tauri::AppHandle,
-    source: &mut std::fs::File,
+    source: &mut impl io::Read,
     destination: FilePath,
+    extension: &str,
 ) -> io::Result<()> {
     match destination {
         FilePath::Path(path) => {
-            if path.extension().and_then(|ext| ext.to_str()) != Some("mkb") {
+            if path.extension().and_then(|ext| ext.to_str()) != Some(extension) {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    "Expected .mkb destination",
+                    "Unexpected destination type",
                 ));
             }
             let directory = path.parent().ok_or(io::ErrorKind::InvalidInput)?;

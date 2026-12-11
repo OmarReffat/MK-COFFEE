@@ -37,6 +37,8 @@ fn main() {
             "pos_action",
             "print_receipt",
             "stock_action",
+            "shop_action",
+            "shop_export",
             "invoice_admin_action",
             "net_sales",
             "demo_status",

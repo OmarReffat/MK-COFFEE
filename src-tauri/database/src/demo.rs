@@ -2,6 +2,7 @@ use crate::{
     auth::{verify_password, Auth, AuthError},
     catalog::{CatalogAction, ImageEdit},
     pos::{InvoiceAdminAction, Method, Order, PosAction, PosResponse},
+    shop::ShopAction,
     stock::{ProductType, StockConfig},
     tables::TableAction,
 };
@@ -89,6 +90,132 @@ const MENU: &[(&str, [&str; 5], [&str; 5], ProductType)] = &[
         ProductType::Weight,
     ),
 ];
+
+fn shop(auth: &Auth, value: serde_json::Value) -> Result<serde_json::Value, AuthError> {
+    let request: ShopAction =
+        serde_json::from_value(value).map_err(|_| AuthError::InvalidProfile)?;
+    auth.shop_action(request)
+}
+
+fn finance(auth: &Auth, request: serde_json::Value) -> Result<serde_json::Value, AuthError> {
+    shop(
+        auth,
+        serde_json::json!({"type":"finance","request":request}),
+    )
+}
+
+fn shop_demo(auth: &Auth, tea: &str, coffee: &str) -> Result<(), AuthError> {
+    use serde_json::json;
+    let mut lines = Vec::new();
+    let mut ids = Vec::new();
+    for (name, en, unit, category, conversion, amount) in [
+        (
+            "أكياس شاي",
+            "Tea bags",
+            "tea_bag",
+            "ingredients",
+            100,
+            18_000,
+        ),
+        ("سكر", "Sugar", "g", "dairy", 1000, 5_000),
+        ("حليب", "Milk", "ml", "dairy", 1000, 6_000),
+        (
+            "كوب ورقي صغير",
+            "Small paper cups",
+            "each",
+            "supplies",
+            50,
+            12_500,
+        ),
+        (
+            "كوب ورقي كبير",
+            "Large paper cups",
+            "each",
+            "supplies",
+            50,
+            16_000,
+        ),
+        ("غطاء للأكواب", "Cup lids", "each", "supplies", 50, 7_500),
+        ("أكياس ورقية", "Paper bags", "each", "supplies", 25, 5_000),
+    ] {
+        let stock = shop(
+            auth,
+            json!({"type":"save_item","item":{"id":null,"name":name,"translated":en,"unit":unit,
+            "categoryId":category,"notes":"","opening":0,"minimum":5,"packageSize":conversion,"active":true,"optionalExtra":unit=="each"}}),
+        )?;
+        let id = stock["items"]
+            .as_array()
+            .and_then(|rows| rows.iter().find(|row| row["name"] == name))
+            .and_then(|row| row["id"].as_str())
+            .ok_or(AuthError::InvalidStock)?
+            .to_owned();
+        lines.push(
+            json!({"itemId":id,"quantity":4,"unit":"box","packageSize":conversion,"total":amount}),
+        );
+        ids.push(id);
+    }
+    let stock = shop(auth, json!({"type":"inventory"}))?;
+    let beans = stock["items"]
+        .as_array()
+        .and_then(|rows| {
+            rows.iter().find(|row| {
+                row["unit"] == "g"
+                    && row["physical"].as_i64().unwrap_or_default() > 10_000
+                    && row["productId"].is_string()
+            })
+        })
+        .and_then(|row| row["id"].as_str())
+        .ok_or(AuthError::InvalidStock)?;
+    shop(
+        auth,
+        json!({"type":"save_ingredients","productId":tea,"lines":[
+        {"itemId":ids[0],"condition":"always","quantity":1},{"itemId":ids[1],"condition":"always","quantity":10},
+        {"itemId":ids[3],"condition":"takeaway","quantity":1}]}),
+    )?;
+    shop(
+        auth,
+        json!({"type":"save_ingredients","productId":coffee,"lines":[
+        {"itemId":beans,"condition":"always","quantity":8},{"itemId":ids[2],"condition":"always","quantity":60},
+        {"itemId":ids[4],"condition":"takeaway","quantity":1},{"itemId":ids[5],"condition":"takeaway","quantity":1}]}),
+    )?;
+    let (old, today) = auth.db.transaction(|tx| {
+        Ok(tx.query_row(
+            "SELECT date('now','localtime','-29 days'),date('now','localtime')",
+            [],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+        )?)
+    })?;
+    finance(
+        auth,
+        json!({"type":"purchase","id":Uuid::new_v4().to_string(),"date":old,"supplier":"توريدات التجربة · Demo Supplies",
+        "reference":"DEMO-001","method":"cash","notes":"","lines":lines}),
+    )?;
+    let expenses = finance(
+        auth,
+        json!({"type":"expenses","from":old,"to":today,"search":"","category":""}),
+    )?;
+    let category = expenses["categories"]
+        .as_array()
+        .and_then(|rows| rows.iter().find(|row| row["translated"] == "Cleaning"))
+        .and_then(|row| row["id"].as_str())
+        .ok_or(AuthError::InvalidProfile)?;
+    finance(
+        auth,
+        json!({"type":"expense","id":Uuid::new_v4().to_string(),"date":today,"category":category,
+        "method":"cash","amount":12500,"description":"عمال النظافة · Cleaning service","notes":""}),
+    )?;
+    finance(
+        auth,
+        json!({"type":"cash","id":Uuid::new_v4().to_string(),"date":old,"kind":"opening","amount":90000,
+        "reason":"رصيد تجريبي · Demo opening cash","invoice":null}),
+    )?;
+    shop(
+        auth,
+        json!({"type":"adjust","id":ids[3],"operation":Uuid::new_v4().to_string(),"kind":"damage","quantity":2,
+        "reason":"عبوات تالفة · Damaged cups"}),
+    )?;
+    Ok(())
+}
 
 /// Populate a fresh isolated database initialized by the caller.
 pub fn seed(auth: &Auth, password: &str) -> Result<(), AuthError> {
@@ -178,6 +305,8 @@ pub fn seed(auth: &Auth, password: &str) -> Result<(), AuthError> {
             .collect();
         matches[index % matches.len()].0.as_str()
     };
+    shop_demo(auth, pick(&[2], 0), pick(&[1], 0))?;
+    let tables = auth.table_action(TableAction::Read)?;
     let add = |order: &str,
                table: Option<String>,
                revision: i64,
@@ -197,16 +326,23 @@ pub fn seed(auth: &Auth, password: &str) -> Result<(), AuthError> {
     };
     for index in 0..50 {
         let order_id = Uuid::new_v4().to_string();
+        let table = (index % 2 == 0).then(|| tables[0].id.clone());
         let order = add(
             &order_id,
-            None,
+            table.clone(),
             0,
             pick(&[0, 1, 2], index),
             1 + (index % 2) as i64,
         )?;
         let order = match index % 3 {
-            0 => add(&order_id, None, order.revision, pick(&[3, 4], index), 2)?,
-            1 => add(&order_id, None, order.revision, pick(&[5], index), 250)?,
+            0 => add(
+                &order_id,
+                table.clone(),
+                order.revision,
+                pick(&[3, 4], index),
+                2,
+            )?,
+            1 => add(&order_id, table, order.revision, pick(&[5], index), 250)?,
             _ => order,
         };
         let method = [Method::Cash, Method::Card, Method::Electronic][index % 3];

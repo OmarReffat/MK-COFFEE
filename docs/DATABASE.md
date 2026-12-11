@@ -29,3 +29,9 @@ Archives from schema 5, 6 and 7 remain compatible with the version 1 container. 
 Version 8 adds product type, physical balance, minimum balance, inventory movement metadata and unit or gram snapshots on sale lines. Existing products default to Regular with no new stock. The open orders identify current reservations. The inventory ledger's unique operation references protect adjustment, deduction and reversal records from replay.
 
 Version 9 adds invoice states and immutable administrative events. Active sales totals exclude cancelled and deleted invoices. Deleted invoices occupy their original numbers. Historical invoices without sale-ledger movements have nothing to return to stock. Backup containers remain plaintext and support database schemas 5 through 9. Older snapshots are verified using their matching schema before staged migration.
+
+## Schema 10
+
+Inventory categories, item names and base units, package sizes, average unit costs, and POS extras extend existing inventory records. The `open_stock_requirements` view combines persisted order lines, ingredient snapshots and extras without a second stock balance. Inventory movements retain the linked purchase or invoice line and the actor. New invoices snapshot category, discounted revenue and checkout cost per line. Historical invoice cost and recipe data are never synthesized.
+
+Paid purchases and expenses retain cancellations and actors. Expense corrections link the replacement and cancelled expense. Cash events record opening cash, adjustments, a daily physical count, and actual cash refunds. Backup export snapshots these tables with existing data. Earlier schemas are validated before the restored copy migrates.

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 pub(crate) const UNIT: i64 = 1_000_000;
-const CAP: i64 = 1_000_000_000;
+pub(crate) const CAP: i64 = 1_000_000_000;
 
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -91,37 +91,46 @@ pub enum StockResponse {
 }
 
 pub(crate) fn balance(tx: &Transaction<'_>, product: &str) -> crate::Result<Option<Balance>> {
-    let result=tx.query_row(
-        "SELECT p.id,p.name,p.product_type,s.on_hand,s.minimum,s.measure_label,
-           COALESCE((SELECT SUM(i.quantity_microunits / 1000000)
-             FROM order_items i JOIN orders o ON o.id=i.order_id
-             JOIN product_variants v ON v.id=i.variant_id WHERE v.product_id=p.id AND o.status='open'),0)
+    let result = tx
+        .query_row(
+            "SELECT p.id,p.name,p.product_type,s.on_hand,s.minimum,s.measure_label,
+           COALESCE((SELECT SUM(r.quantity) FROM open_stock_requirements r WHERE r.item_id=s.id),0)
          FROM inventory_items s JOIN products p ON p.id=s.product_id WHERE p.id=?1",
-        [product],|r| {
-            let on_hand:i64=r.get(3)?;
-            let reserved:i64=r.get(6)?;
-            Ok(Balance { product_id:r.get(0)?,name:r.get(1)?,product_type:r.get(2)?,on_hand,
-                minimum:r.get(4)?,measure_label:r.get(5)?,reserved,available:on_hand-reserved })
-        },
-    ).optional()?;
+            [product],
+            |r| {
+                let on_hand: i64 = r.get(3)?;
+                let reserved: i64 = r.get(6)?;
+                Ok(Balance {
+                    product_id: r.get(0)?,
+                    name: r.get(1)?,
+                    product_type: r.get(2)?,
+                    on_hand,
+                    minimum: r.get(4)?,
+                    measure_label: r.get(5)?,
+                    reserved,
+                    available: on_hand - reserved,
+                })
+            },
+        )
+        .optional()?;
     Ok(result)
 }
 
-struct Change<'a> {
-    product: &'a str,
-    actor: &'a str,
-    delta: i64,
-    kind: &'a str,
-    reason: &'a str,
-    operation: &'a str,
-    order: Option<&'a str>,
-    invoice_line: Option<&'a str>,
+pub(crate) struct Change<'a> {
+    pub(crate) item: &'a str,
+    pub(crate) actor: &'a str,
+    pub(crate) delta: i64,
+    pub(crate) kind: &'a str,
+    pub(crate) reason: &'a str,
+    pub(crate) operation: &'a str,
+    pub(crate) order: Option<&'a str>,
+    pub(crate) invoice_line: Option<&'a str>,
 }
 
-fn record(tx: &Transaction<'_>, change: Change<'_>) -> crate::Result<()> {
+pub(crate) fn record(tx: &Transaction<'_>, change: Change<'_>) -> crate::Result<()> {
     let (id, before): (String, i64) = tx.query_row(
-        "SELECT id,on_hand FROM inventory_items WHERE product_id=?1",
-        [change.product],
+        "SELECT id,on_hand FROM inventory_items WHERE id=?1",
+        [change.item],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
     let after = before
@@ -140,33 +149,12 @@ fn record(tx: &Transaction<'_>, change: Change<'_>) -> crate::Result<()> {
     Ok(())
 }
 
-pub(crate) fn consume(
-    tx: &Transaction<'_>,
-    actor: &str,
-    order: &str,
-    invoice_line: &str,
-    product: &str,
-    quantity: i64,
-) -> crate::Result<()> {
-    if let Some(current) = balance(tx, product)? {
-        if current.available < 0 || quantity > current.on_hand {
-            return Err(crate::DatabaseError::IntegrityFailure);
-        }
-        record(
-            tx,
-            Change {
-                product,
-                actor,
-                delta: -quantity,
-                kind: "sale",
-                reason: "sale",
-                operation: &format!("sale:{invoice_line}"),
-                order: Some(order),
-                invoice_line: Some(invoice_line),
-            },
-        )?;
-    }
-    Ok(())
+fn item_for_product(tx: &Transaction<'_>, product: &str) -> crate::Result<String> {
+    Ok(tx.query_row(
+        "SELECT id FROM inventory_items WHERE product_id=?1",
+        [product],
+        |row| row.get(0),
+    )?)
 }
 
 pub(crate) fn configure(
@@ -192,7 +180,9 @@ pub(crate) fn configure(
         let linked:bool=tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM order_items i JOIN product_variants v ON v.id=i.variant_id WHERE v.product_id=?1
              UNION ALL SELECT 1 FROM invoice_items i JOIN product_variants v ON v.id=i.variant_id WHERE v.product_id=?1
-             UNION ALL SELECT 1 FROM inventory_transactions m JOIN inventory_items s ON s.id=m.inventory_item_id WHERE s.product_id=?1)",
+             UNION ALL SELECT 1 FROM inventory_transactions m JOIN inventory_items s ON s.id=m.inventory_item_id WHERE s.product_id=?1
+             UNION ALL SELECT 1 FROM product_ingredients p JOIN inventory_items s ON s.id=p.item_id WHERE s.product_id=?1
+             UNION ALL SELECT 1 FROM order_ingredients p JOIN inventory_items s ON s.id=p.item_id WHERE s.product_id=?1)",
             [id],|r|r.get(0))?;
         if linked || previous.as_ref().is_some_and(|stock| stock.on_hand != 0) {
             return Ok(Err(AuthError::StockTypeLocked));
@@ -224,7 +214,7 @@ pub(crate) fn configure(
         record(
             tx,
             Change {
-                product: id,
+                item: &item_for_product(tx, id)?,
                 actor,
                 delta: config.opening,
                 kind: "opening",
@@ -280,7 +270,7 @@ impl Auth {
                         let desired=if set_balance {quantity}else{stock.on_hand+quantity};
                         if desired<stock.reserved || desired>CAP || desired==stock.on_hand { return Ok(Err(AuthError::InvalidStock)); }
                         let kind=if set_balance {"adjustment"}else{"addition"};
-                        record(tx,Change{product:&product_id,actor,delta:desired-stock.on_hand,kind,reason,operation:&operation_id,
+                        record(tx,Change{item:&item_for_product(tx,&product_id)?,actor,delta:desired-stock.on_hand,kind,reason,operation:&operation_id,
                             order:None,invoice_line:None})?;
                         audit_entity(tx,actor,"inventory.adjusted",&product_id)?;
                     }
@@ -291,12 +281,17 @@ impl Auth {
     }
 }
 
-pub(crate) fn returnable(
-    tx: &Transaction<'_>,
-    invoice_id: &str,
-) -> crate::Result<Vec<(String, String, i64, String)>> {
+pub(crate) struct Returnable {
+    pub id: String,
+    pub item: String,
+    pub quantity: i64,
+    pub name: String,
+    pub direct: bool,
+}
+
+pub(crate) fn returnable(tx: &Transaction<'_>, invoice_id: &str) -> crate::Result<Vec<Returnable>> {
     let mut query = tx.prepare(
-        "SELECT m.id,s.product_id,-m.quantity_delta_microunits/1000000,l.name_snapshot
+        "SELECT m.id,s.id,-m.quantity_delta_microunits/1000000,s.name,m.direct_sale
         FROM inventory_transactions m JOIN invoice_items l ON l.id=m.invoice_item_id
         JOIN inventory_items s ON s.id=m.inventory_item_id
         WHERE l.invoice_id=?1 AND m.kind='sale' AND m.quantity_delta_microunits<0 AND NOT EXISTS(
@@ -304,7 +299,13 @@ pub(crate) fn returnable(
         ORDER BY m.rowid",
     )?;
     let rows = query.query_map([invoice_id], |r| {
-        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        Ok(Returnable {
+            id: r.get(0)?,
+            item: r.get(1)?,
+            quantity: r.get(2)?,
+            name: r.get(3)?,
+            direct: r.get(4)?,
+        })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
@@ -315,29 +316,53 @@ pub(crate) fn return_invoice(
     actor: &str,
     kind: &str,
     reason: &str,
+    direct_only: bool,
 ) -> crate::Result<bool> {
     let rows = returnable(tx, invoice_id)?;
-    for (original, product, delta, _) in &rows {
-        let (invoice_line, order): (String, Option<String>) = tx.query_row(
-            "SELECT invoice_item_id,order_id FROM inventory_transactions WHERE id=?1",
-            [original],
+    let mut restored = false;
+    for entry in rows
+        .into_iter()
+        .filter(|entry| !direct_only || entry.direct)
+    {
+        let (invoice_line, order, original_cost): (String, Option<String>, Option<i64>) = tx.query_row(
+            "SELECT invoice_item_id,order_id,cost_per_unit_micro FROM inventory_transactions WHERE id=?1",
+            [&entry.id],
+            |r| Ok((r.get(0)?, r.get(1)?,r.get(2)?)),
+        )?;
+        let (physical, current_cost): (i64, Option<i64>) = tx.query_row(
+            "SELECT on_hand,average_cost_micro FROM inventory_items WHERE id=?1",
+            [&entry.item],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
         record(
             tx,
             Change {
-                product,
+                item: &entry.item,
                 actor,
-                delta: *delta,
+                delta: entry.quantity,
                 kind,
                 reason,
-                operation: &format!("return:{original}"),
+                operation: &format!("return:{}", entry.id),
                 order: order.as_deref(),
                 invoice_line: Some(&invoice_line),
             },
         )?;
+        let average = original_cost.and_then(|prior| {
+            if physical == 0 {
+                return Some(prior);
+            }
+            let total = i128::from(physical + entry.quantity);
+            let combined = i128::from(physical) * i128::from(current_cost?)
+                + i128::from(entry.quantity) * i128::from(prior);
+            i64::try_from((combined + total / 2) / total).ok()
+        });
+        tx.execute(
+            "UPDATE inventory_items SET average_cost_micro=?2 WHERE id=?1",
+            params![entry.item, average],
+        )?;
+        restored = true;
     }
-    Ok(!rows.is_empty())
+    Ok(restored)
 }
 
 #[cfg(test)]

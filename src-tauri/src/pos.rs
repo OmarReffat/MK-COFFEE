@@ -95,3 +95,46 @@ pub async fn net_sales(auth: tauri::State<'_, Profiles>) -> Result<i64, AuthErro
         .await
         .map_err(|_| AuthError::DatabaseUnavailable)?
 }
+
+#[tauri::command]
+pub async fn shop_action(
+    auth: tauri::State<'_, Profiles>,
+    request: mk_coffee_database::shop::ShopAction,
+) -> Result<serde_json::Value, AuthError> {
+    let auth = auth.current()?;
+    tauri::async_runtime::spawn_blocking(move || auth.shop_action(request))
+        .await
+        .map_err(|_| AuthError::DatabaseUnavailable)?
+}
+
+#[tauri::command]
+pub async fn shop_export(
+    app: tauri::AppHandle,
+    filename: String,
+    csv: String,
+) -> Result<bool, AuthError> {
+    use tauri::Manager;
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        let auth = app.state::<Profiles>().current()?;
+        auth.check_shop_export(&filename)?;
+        if csv.len() > 8 * 1024 * 1024 || !csv.starts_with('\u{feff}') {
+            return Err(AuthError::InvalidProfile);
+        }
+        let Some(destination) = app
+            .dialog()
+            .file()
+            .add_filter("CSV", &["csv"])
+            .set_file_name(&filename)
+            .blocking_save_file()
+        else {
+            return Ok(false);
+        };
+        auth.check_shop_export(&filename)?;
+        crate::backup::publish(&app, &mut csv.as_bytes(), destination, "csv")
+            .map_err(|_| AuthError::DatabaseUnavailable)?;
+        Ok(true)
+    })
+    .await
+    .map_err(|_| AuthError::DatabaseUnavailable)?
+}
