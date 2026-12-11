@@ -11,6 +11,12 @@ on:
         required: false
         type: string
 
+      recover_phase04:
+        description: Deliver the verified Phase 04 packages from the original run cache
+        required: false
+        type: boolean
+        default: false
+
 permissions:
   contents: read
 
@@ -20,6 +26,7 @@ concurrency:
 
 jobs:
   frontend:
+    if: ${{ !inputs.recover_phase04 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -56,10 +63,11 @@ jobs:
         with:
           name: mk-coffee-ui-screenshots
           path: ${{ runner.temp }}/mk-coffee-screens
-          retention-days: 3
+          retention-days: 1
           if-no-files-found: error
 
   windows:
+    if: ${{ !inputs.recover_phase04 }}
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
@@ -106,7 +114,7 @@ jobs:
         with:
           name: mk-coffee-windows-x64
           path: src-tauri/target/release/bundle/nsis/*.exe
-          retention-days: 3
+          retention-days: 1
           if-no-files-found: error
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: ${{ !cancelled() }}
@@ -114,10 +122,11 @@ jobs:
         with:
           name: mk-coffee-windows-screenshots
           path: ${{ runner.temp }}/mk-windows-screens
-          retention-days: 3
+          retention-days: 1
           if-no-files-found: error
 
   android:
+    if: ${{ !inputs.recover_phase04 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     strategy:
@@ -177,7 +186,7 @@ jobs:
         with:
           name: mk-coffee-android-unsigned
           path: src-tauri/gen/android/app/build/outputs/apk/**/release/*.apk
-          retention-days: 3
+          retention-days: 1
           if-no-files-found: error
       - if: matrix.profile == 'debug'
         run: npm run tauri -- android build --debug --apk --ci --target aarch64 x86_64
@@ -226,10 +235,11 @@ jobs:
         with:
           name: mk-coffee-android-debug-signed
           path: debug-apk/*.apk
-          retention-days: 3
+          retention-days: 1
           if-no-files-found: error
 
   windows-fixture:
+    if: ${{ !inputs.recover_phase04 }}
     runs-on: windows-2025
     timeout-minutes: 15
     steps:
@@ -248,7 +258,7 @@ jobs:
   android-runtime:
     needs: [android, windows-fixture]
     # Required cache hits enforce successful signed-build and fixture prerequisites even if public uploads fail.
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && !inputs.recover_phase04 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -306,12 +316,12 @@ jobs:
         with:
           name: mk-coffee-android-screenshots
           path: ${{ runner.temp }}/mk-android-screens
-          retention-days: 3
+          retention-days: 1
           if-no-files-found: error
 
   windows-restore-fixture:
     needs: android-runtime
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && !inputs.recover_phase04 }}
     runs-on: windows-2025
     timeout-minutes: 15
     steps:
@@ -375,6 +385,69 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.draft_release_tag }}
           COMMIT_SHA: ${{ github.sha }}
+        run: |
+          metadata=$(gh release view --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish -- "$RELEASE_TAG")
+          jq -e --arg sha "$COMMIT_SHA" '.isDraft and .targetCommitish == $sha' <<< "$metadata"
+          apk=$(find debug-apk -name '*.apk' -print -quit)
+          cp "$apk" delivery/mk-coffee-android-debug-signed.apk
+          (cd delivery && sha256sum -- *.apk *.exe *.tar.gz *.zip > SHA256SUMS.txt)
+          gh release upload --repo "$GITHUB_REPOSITORY" --clobber -- "$RELEASE_TAG" delivery/*
+
+  recover-phase04-downloads:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.recover_phase04 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Confirm the original verification results
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48869165502/attempts/1/jobs" |
+            jq -e '[.jobs[] | select(.conclusion == "success") | .name] | sort ==
+              ["android (debug)", "android (release)", "android-runtime", "frontend", "windows", "windows-fixture", "windows-restore-fixture"]'
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          enableCrossOsArchive: true
+          path: delivery/browser-screenshots.tar.gz
+          key: draft-browser-48869165502-1
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          enableCrossOsArchive: true
+          path: |
+            delivery/mk-coffee-windows-x64.exe
+            delivery/windows-screenshots.zip
+          key: draft-windows-48869165502-1
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          enableCrossOsArchive: true
+          path: delivery/mk-coffee-android-unsigned.apk
+          key: draft-android-release-48869165502-1
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          enableCrossOsArchive: true
+          path: delivery/android-screenshots.tar.gz
+          key: draft-android-screens-48869165502-1
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          enableCrossOsArchive: false
+          path: |
+            debug-apk
+            portability/portability_fixture
+          key: android-inputs-48869165502-1
+          fail-on-cache-miss: true
+
+      - name: Upload verified packages to the existing draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: phase-04-uat
+          COMMIT_SHA: ead98f1bd245c9d0b70a99778768e3bd23939db8
         run: |
           metadata=$(gh release view --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish -- "$RELEASE_TAG")
           jq -e --arg sha "$COMMIT_SHA" '.isDraft and .targetCommitish == $sha' <<< "$metadata"
