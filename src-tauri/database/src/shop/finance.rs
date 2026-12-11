@@ -564,41 +564,49 @@ const CASH_MOVEMENTS: &str = "
     FROM shop_cash_events WHERE kind IN ('addition','withdrawal','refund')
 ";
 
-fn cash_balance(tx: &Transaction<'_>, from: &str, to: &str) -> Result<Value> {
+fn cash_at(tx: &Transaction<'_>, date: &str, inclusive: bool) -> Result<i64> {
     let anchor = tx
         .query_row(
             "SELECT business_date,kind,amount_minor,recorded_at FROM shop_cash_events
         WHERE (kind='closing' AND business_date<?1) OR (kind='opening' AND business_date<=?1)
         ORDER BY business_date DESC, recorded_at DESC LIMIT 1",
-            [from],
-            |r| {
+            [date],
+            |row| {
                 Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, i64>(2)?,
-                    r.get::<_, String>(3)?,
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, String>(3)?,
                 ))
             },
         )
         .optional()?
         .unwrap_or_else(|| ("1900-01-01".into(), "opening".into(), 0, String::new()));
-    let opening = anchor.2
-        + tx.query_row(
-            &format!(
-                "WITH m AS ({CASH_MOVEMENTS}) SELECT COALESCE(SUM(amount),0) FROM m
-        WHERE (day>?1 OR (day=?1 AND (?2='opening' OR recorded>?3))) AND day<?4"
-            ),
-            params![anchor.0, anchor.1, anchor.3, from],
-            |r| r.get::<_, i64>(0),
-        )?;
+    let movement = tx.query_row(
+        &format!(
+            "WITH m AS ({CASH_MOVEMENTS}) SELECT COALESCE(SUM(amount),0) FROM m WHERE
+        (day>?1 OR (day=?1 AND (?2='opening' OR recorded>?3))) AND (day<?4 OR (?5 AND day=?4))"
+        ),
+        params![anchor.0, anchor.1, anchor.3, date, inclusive],
+        |row| row.get::<_, i64>(0),
+    )?;
+    anchor
+        .2
+        .checked_add(movement)
+        .ok_or(crate::DatabaseError::IntegrityFailure)
+}
+
+fn cash_balance(tx: &Transaction<'_>, from: &str, to: &str) -> Result<Value> {
+    let opening = cash_at(tx, from, false)?;
+    let expected = cash_at(tx, to, true)?;
     let (received,paid):(i64,i64)=tx.query_row(&format!("WITH m AS ({CASH_MOVEMENTS})
         SELECT COALESCE(SUM(MAX(amount,0)),0),COALESCE(SUM(-MIN(amount,0)),0) FROM m WHERE day BETWEEN ?1 AND ?2"),
         params![from,to],|r|Ok((r.get(0)?,r.get(1)?)))?;
     let actual = tx
         .query_row(
-            "SELECT amount_minor FROM shop_cash_events WHERE business_date=?1 AND kind='closing'",
+            "SELECT amount_minor,expected_minor FROM shop_cash_events WHERE business_date=?1 AND kind='closing'",
             [to],
-            |r| r.get::<_, i64>(0),
+            |r| Ok((r.get::<_, i64>(0)?,r.get::<_,Option<i64>>(1)?)),
         )
         .optional()?;
     let movements = read_rows(
@@ -614,10 +622,9 @@ fn cash_balance(tx: &Transaction<'_>, from: &str, to: &str) -> Result<Value> {
             )
         },
     )?;
-    let expected = opening + received - paid;
     Ok(
-        json!({"opening":opening,"received":received,"paid":paid,"expected":expected,"actual":actual,
-        "difference":actual.map(|value|value-expected),"net":received-paid,"movements":movements}),
+        json!({"opening":opening,"received":received,"paid":paid,"expected":expected,"actual":actual.map(|row|row.0),
+        "difference":actual.map(|(counted,at_close)|counted-at_close.unwrap_or(expected)),"net":received-paid,"movements":movements}),
     )
 }
 
@@ -660,9 +667,9 @@ fn cash(tx: &Transaction<'_>, actor: &str, input: CashInput<'_>) -> Reply {
     match kind {
         CashKind::Refund => {
             let Some((key,total))=tx.query_row("SELECT i.id,p.amount_minor FROM invoices i JOIN payments p ON p.invoice_id=i.id
-                WHERE i.number=?1 AND p.method='cash' AND p.pos=1 AND p.amount_minor>0
+                WHERE i.number=?1 AND i.business_date<=?2 AND p.method='cash' AND p.pos=1 AND p.amount_minor>0
                 AND i.status IN ('cancelled','deleted') AND NOT EXISTS(SELECT 1 FROM shop_cash_events WHERE invoice_id=i.id)",
-                [invoice],|r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?))).optional()?
+                params![invoice,date],|r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?))).optional()?
             else {return Ok(Err(AuthError::InvalidPayment));};
             invoice_id = Some(key);
             amount = total;
@@ -681,8 +688,13 @@ fn cash(tx: &Transaction<'_>, actor: &str, input: CashInput<'_>) -> Reply {
         }
         _ => {}
     }
-    if tx.execute("INSERT INTO shop_cash_events(id,business_date,kind,amount_minor,actor_id,invoice_id,reason)
-        VALUES(?1,?2,?3,?4,?5,?6,?7) ON CONFLICT DO NOTHING",params![id,date,kind.code(),amount,actor,invoice_id,reason.trim()])?!=1 {
+    let expected = if matches!(kind, CashKind::Closing) {
+        Some(cash_at(tx, date, true)?)
+    } else {
+        None
+    };
+    if tx.execute("INSERT INTO shop_cash_events(id,business_date,kind,amount_minor,actor_id,invoice_id,reason,expected_minor)
+        VALUES(?1,?2,?3,?4,?5,?6,?7,?8) ON CONFLICT DO NOTHING",params![id,date,kind.code(),amount,actor,invoice_id,reason.trim(),expected])?!=1 {
         return Ok(Err(AuthError::InvalidPayment));
     }
     audit_entity(tx, actor, "cash.recorded", id)?;

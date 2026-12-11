@@ -16,6 +16,9 @@ const { error, busy, run } = useRequest()
 const data = ref<Dashboard>()
 const choices = ['salesReport', 'profitReport', 'productResults', 'cashMovement', 'inventory', 'lowStockReport'] as const
 const tab = ref<typeof choices[number]>('salesReport')
+const productCategory = ref('')
+const productCategories = computed(() => [...new Set((data.value?.products ?? []).flatMap(row => row.category ? [row.category] : []))])
+const rankedProducts = computed(() => (data.value?.products ?? []).filter(row => !productCategory.value || row.category === productCategory.value))
 const from = ref(businessDate())
 const to = ref(from.value)
 const cashDialog = ref<HTMLDialogElement>()
@@ -89,7 +92,7 @@ function download() {
       break
     case 'productResults':
       rows = [[t('productName'), t('baseUnit'), t('unitsSold'), t('revenue'), t('cogs')],
-        ...d.products.map(row => [displayName(row), t(row.unit === 'gram' ? 'g' : 'each'), row.quantity, row.amount / 100, row.cost == null ? t('unknownValue') : row.cost / 100])]
+        ...rankedProducts.value.map(row => [displayName(row), t(row.unit === 'gram' ? 'g' : 'each'), row.quantity, row.amount / 100, row.cost == null ? t('unknownValue') : row.cost / 100])]
       break
     case 'cashMovement':
       rows = [[t('dateShop'), t('movementKind'), t('shopTotal')], ...d.cash?.movements.map(row => [row.date, label(row.kind), row.amount / 100]) ?? []]
@@ -204,11 +207,16 @@ onMounted(load)
       </article>
       <article v-if="!report || tab === 'productResults'" class="surface dashboard-panel">
         <h2 class="panel-heading">{{ t('productResults') }}</h2>
-        <p v-if="!data.products.length">{{ t('noRecords') }}</p>
+        <label v-if="productCategories.length" class="grid gap-1 mb-3 max-w-xs">{{ t('category') }}
+          <select v-model="productCategory" class="pos-input"><option value="">{{ t('allCategories') }}</option>
+            <option v-for="entry in productCategories" :key="entry">{{ entry }}</option>
+          </select>
+        </label>
+        <p v-if="!rankedProducts.length">{{ t('noRecords') }}</p>
         <div v-else class="shop-table">
           <table><thead><tr><th>{{ t('productName') }}</th><th>{{ t('category') }}</th><th>{{ t('unitsSold') }}</th>
             <th>{{ t('revenue') }}</th><template v-if="allowed('reports.profit.read')"><th>{{ t('cogs') }}</th><th>{{ t('productProfit') }}</th></template></tr></thead>
-            <tbody><tr v-for="(row, index) in (report ? data.products : data.products.slice(0,6))" :key="index">
+            <tbody><tr v-for="(row, index) in (report ? rankedProducts : rankedProducts.slice(0,6))" :key="index">
               <td>{{ displayName(row) }}</td><td>{{ row.category }}</td><td>{{ row.quantity }} {{ t(row.unit === 'gram' ? 'g' : 'each') }}</td>
               <td><bdi>{{ money(row.amount) }}</bdi></td><template v-if="allowed('reports.profit.read')"><td><bdi>{{ showMoney(row.cost) }}</bdi></td><td><bdi>{{ showMoney(row.profit) }}</bdi></td></template>
             </tr></tbody></table>

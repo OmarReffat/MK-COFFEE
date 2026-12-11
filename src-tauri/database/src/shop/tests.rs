@@ -326,3 +326,60 @@ fn profit_and_cash_use_separate_amounts_and_purchases_are_idempotent() {
     assert!(test_carton.is_ok());
     assert_eq!(stock(&auth, "Cups"), (322, 0));
 }
+
+#[test]
+fn till_closing_carries_count_and_keeps_cash_refunds_separate() {
+    let (_directory, auth, password, category) = fixture();
+    let (date, next) = auth
+        .db
+        .transaction(|tx| {
+            Ok(tx.query_row(
+                "SELECT date('now','localtime'),date('now','localtime','+1 day')",
+                [],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+            )?)
+        })
+        .unwrap();
+    let movement = |day: &str, kind: &str, amount: i64, number: Option<i64>| {
+        finance(
+            &auth,
+            json!({
+                "type":"cash","id":Uuid::new_v4().to_string(),"date":day,"kind":kind,"amount":amount,"invoice":number,"reason":"Fixture cash",
+            }),
+        )
+    };
+    let report = |from: &str, to: &str| {
+        finance(&auth, json!({"type":"dashboard","from":from,"to":to})).unwrap()
+    };
+    movement(&date, "opening", 10000, None).unwrap();
+    let product = product(
+        &auth,
+        &category,
+        "Cash sale",
+        ProductType::Regular,
+        0,
+        5000,
+        Some(1000),
+    );
+    let order = Uuid::new_v4().to_string();
+    let revision = change_line(&auth, &order, None, 0, &product, 1).unwrap();
+    let number = checkout(&auth, &order, revision, Method::Cash);
+    auth.invoice_admin(
+        InvoiceAdminAction::Reverse {
+            number,
+            delete: false,
+            reason: "Accounting fixture".into(),
+            restore_stock: false,
+        },
+        Some(&password),
+    )
+    .unwrap();
+    assert_eq!(report(&date, &date)["cash"]["expected"], 15000);
+    movement(&date, "closing", 14000, None).unwrap();
+    assert_eq!(report(&date, &date)["cash"]["difference"], -1000);
+    assert_eq!(report(&next, &next)["cash"]["opening"], 14000);
+    movement(&next, "refund", 0, Some(number)).unwrap();
+    assert!(movement(&next, "refund", 0, Some(number)).is_err());
+    assert_eq!(report(&next, &next)["cash"]["expected"], 9000);
+    assert_eq!(report(&date, &next)["cash"]["expected"], 9000);
+}

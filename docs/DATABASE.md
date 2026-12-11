@@ -35,3 +35,7 @@ Version 9 adds invoice states and immutable administrative events. Active sales 
 Inventory categories, item names and base units, package sizes, average unit costs, and POS extras extend existing inventory records. The `open_stock_requirements` view combines persisted order lines, ingredient snapshots and extras without a second stock balance. Inventory movements retain the linked purchase or invoice line and the actor. New invoices snapshot category, discounted revenue and checkout cost per line. Historical invoice cost and recipe data are never synthesized.
 
 Paid purchases and expenses retain cancellations and actors. Expense corrections link the replacement and cancelled expense. Cash events record opening cash, adjustments, a daily physical count, and actual cash refunds. Backup export snapshots these tables with existing data. Earlier schemas are validated before the restored copy migrates.
+
+## Schema 11
+
+Cash closings retain the expected balance at the instant the count was recorded. Later transactions carry forward from the counted value and the closing variance stays auditable.

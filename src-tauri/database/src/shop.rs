@@ -237,7 +237,10 @@ fn save_item(tx: &Transaction<'_>, actor: &str, item: ItemEdit) -> Reply {
             name=CASE WHEN product_id IS NULL THEN ?2 ELSE name END,translated_name=NULLIF(?3,''),category_id=?4,
             notes=?5,minimum=?6,package_size=?7,active=?8,optional_extra=?10,
             unit_id=(SELECT id FROM units WHERE symbol=?9)
-            WHERE id=?1 AND (unit_id=(SELECT id FROM units WHERE symbol=?9) OR (
+            WHERE id=?1 AND (unit_id=(SELECT id FROM units WHERE symbol=?9)
+            OR (?9 IN ('each','bottle','can','sachet','tea_bag') AND EXISTS(
+                SELECT 1 FROM units u WHERE u.id=inventory_items.unit_id AND u.symbol IN ('each','bottle','can','sachet','tea_bag')))
+            OR (
                 NOT EXISTS(SELECT 1 FROM inventory_transactions WHERE inventory_item_id=?1)
                 AND NOT EXISTS(SELECT 1 FROM product_ingredients WHERE item_id=?1)
                 AND NOT EXISTS(SELECT 1 FROM order_ingredients WHERE item_id=?1)
