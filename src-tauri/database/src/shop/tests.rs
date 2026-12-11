@@ -383,3 +383,237 @@ fn till_closing_carries_count_and_keeps_cash_refunds_separate() {
     assert_eq!(report(&next, &next)["cash"]["expected"], 9000);
     assert_eq!(report(&date, &next)["cash"]["expected"], 9000);
 }
+
+#[test]
+fn linked_stock_keeps_one_balance_through_sale_and_reversal() {
+    let (_directory, auth, password, category) = fixture();
+    let cans = item(&auth, "Pepsi storage", "can", 48);
+    let linked = |name: &str, weighed| {
+        auth.catalog_action(CatalogAction::SaveLinkedProduct {
+            item_id: cans.clone(),
+            weighed,
+            product: Box::new(CatalogAction::SaveProduct {
+                id: None,
+                name: name.into(),
+                translated_name: None,
+                category_id: category.clone(),
+                price_minor: 2500,
+                cost_minor: None,
+                active: true,
+                image: ImageEdit::Keep,
+                stock: None,
+            }),
+        })
+    };
+    assert!(matches!(
+        linked("Incompatible", true),
+        Err(AuthError::InvalidStock)
+    ));
+    let result = linked("Pepsi", false).unwrap();
+    assert_eq!(result.products.len(), 1);
+    let product = &result.products[0];
+    assert_eq!(product.stock.as_ref().unwrap().item_id, cans);
+    assert_eq!(stock(&auth, "Pepsi storage"), (48, 0));
+    assert_eq!(
+        request(&auth, json!({"type":"inventory"})).unwrap()["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let order = Uuid::new_v4().to_string();
+    let revision = change_line(&auth, &order, None, 0, &product.id, 1).unwrap();
+    assert_eq!(stock(&auth, "Pepsi storage"), (48, 1));
+    let number = checkout(&auth, &order, revision, Method::Cash);
+    assert_eq!(stock(&auth, "Pepsi storage"), (47, 0));
+    for _ in 0..2 {
+        auth.invoice_admin(
+            InvoiceAdminAction::Reverse {
+                number,
+                delete: false,
+                reason: "Fixture".into(),
+                restore_stock: true,
+            },
+            Some(&password),
+        )
+        .unwrap();
+    }
+    assert_eq!(stock(&auth, "Pepsi storage"), (48, 0));
+}
+
+#[test]
+fn monthly_charges_snapshot_cost_and_cash_is_settlement_only() {
+    let (_directory, auth, _password, category) = fixture();
+    let user = auth
+        .db
+        .transaction(|tx| {
+            Ok(tx.query_row("SELECT id FROM users LIMIT 1", [], |r| {
+                r.get::<_, String>(0)
+            })?)
+        })
+        .unwrap();
+    let today = auth
+        .db
+        .transaction(|tx| {
+            Ok(tx.query_row("SELECT date('now','localtime')", [], |r| {
+                r.get::<_, String>(0)
+            })?)
+        })
+        .unwrap();
+    let monthly = |command: Value| request(&auth, json!({"type":"monthly","request":command}));
+    monthly(json!({"type":"enable","userId":user,"enabled":true,"canCharge":false})).unwrap();
+    let pepsi = item(&auth, "Pepsi", "can", 48);
+    finance(&auth,json!({"type":"purchase","id":Uuid::new_v4().to_string(),"date":today,"supplier":"","reference":"","method":"card","notes":"",
+        "lines":[{"itemId":pepsi,"quantity":1,"unit":"each","packageSize":1,"total":1700}]})).unwrap();
+    // Opening inventory has no estimated cost until the owner values it.
+    auth.db
+        .transaction(|tx| {
+            tx.execute(
+                "UPDATE inventory_items SET average_cost_micro=1700000000 WHERE id=?1",
+                [&pepsi],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let tracked = auth
+        .catalog_action(CatalogAction::SaveLinkedProduct {
+            item_id: pepsi.clone(),
+            weighed: false,
+            product: Box::new(CatalogAction::SaveProduct {
+                id: None,
+                name: "Pepsi POS".into(),
+                translated_name: None,
+                category_id: category.clone(),
+                price_minor: 2500,
+                cost_minor: None,
+                active: true,
+                image: ImageEdit::Keep,
+                stock: None,
+            }),
+        })
+        .unwrap()
+        .products
+        .remove(0)
+        .id;
+    let tea = product(
+        &auth,
+        &category,
+        "Tea",
+        ProductType::Regular,
+        0,
+        1000,
+        Some(300),
+    );
+    let coffee = product(
+        &auth,
+        &category,
+        "Coffee",
+        ProductType::Regular,
+        0,
+        2500,
+        Some(800),
+    );
+    let order = Uuid::new_v4().to_string();
+    let rev = change_line(&auth, &order, None, 0, &tea, 20).unwrap();
+    let rev = change_line(&auth, &order, None, rev, &coffee, 15).unwrap();
+    let rev = change_line(&auth, &order, None, rev, &tracked, 10).unwrap();
+    let PosResponse::MonthlyQuote(quote) = auth
+        .pos_action(PosAction::MonthlyQuote {
+            id: order.clone(),
+            revision: rev,
+        })
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(quote, 35000);
+    let PosResponse::Invoice(receipt) = auth
+        .pos_action(PosAction::MonthlyCheckout {
+            id: order,
+            revision: rev,
+            user_id: user.clone(),
+        })
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(receipt.summary.total_minor, 35000);
+    assert_eq!(receipt.summary.method, "monthly");
+    assert_eq!(stock(&auth, "Pepsi"), (39, 0));
+    let summary = || finance(&auth, json!({"type":"dashboard","from":today,"to":today})).unwrap();
+    assert_eq!(summary()["cash"]["net"], 0);
+    assert_eq!(auth.net_sales().unwrap(), 0);
+    let id = Uuid::new_v4().to_string();
+    for _ in 0..2 {
+        monthly(json!({"type":"settle","id":id,"userId":user,"amount":10000,"method":"cash"}))
+            .unwrap();
+    }
+    assert_eq!(summary()["cash"]["net"], 10000);
+    let statement = monthly(json!({"type":"statement","userId":user,"month":&today[..7]})).unwrap();
+    assert_eq!(statement["consumption"], 35000);
+    assert_eq!(statement["payments"], 10000);
+    assert_eq!(statement["outstanding"], 25000);
+    assert_eq!(auth.net_sales().unwrap(), 0);
+}
+
+#[test]
+fn archive_requires_reauthentication_and_keeps_historical_invoice() {
+    let (_directory, auth, password, category) = fixture();
+    let p = product(
+        &auth,
+        &category,
+        "Historical",
+        ProductType::Regular,
+        0,
+        2500,
+        Some(1000),
+    );
+    let empty = product(
+        &auth,
+        &category,
+        "Unused",
+        ProductType::Regular,
+        0,
+        900,
+        None,
+    );
+    let delete = |id: &str, secret: &str| {
+        request(
+            &auth,
+            json!({"type":"archive","request":{
+                "type":"delete","id":id,"inventory":false,"reason":"Test reason","password":secret
+            }}),
+        )
+    };
+    assert!(matches!(
+        delete(&empty, "incorrect"),
+        Err(AuthError::InvalidCredentials)
+    ));
+    delete(&empty, &password).unwrap();
+    let order = Uuid::new_v4().to_string();
+    let revision = change_line(&auth, &order, None, 0, &p, 1).unwrap();
+    assert!(matches!(
+        delete(&p, &password),
+        Err(AuthError::CatalogInUse)
+    ));
+    checkout(&auth, &order, revision, Method::Cash);
+    delete(&p, &password).unwrap();
+    assert!(auth
+        .catalog_action(CatalogAction::Manage)
+        .unwrap()
+        .products
+        .is_empty());
+    assert_eq!(auth.net_sales().unwrap(), 2500);
+    request(
+        &auth,
+        json!({"type":"archive","request":{"type":"restore","id":p}}),
+    )
+    .unwrap();
+    assert_eq!(
+        auth.catalog_action(CatalogAction::Manage)
+            .unwrap()
+            .products
+            .len(),
+        1
+    );
+}

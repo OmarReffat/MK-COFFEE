@@ -37,6 +37,7 @@ pub enum AuthError {
     InvalidCatalog,
     InsufficientStock,
     InvalidStock,
+    MissingCost,
     StockTypeLocked,
     CatalogInUse,
     InvalidImage,

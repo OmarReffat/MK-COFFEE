@@ -31,6 +31,8 @@ const MIGRATIONS: &[&str] = &[
     include_str!("009_invoice_admin.sql"),
     include_str!("010_shop.sql"),
     include_str!("011_cash_close.sql"),
+    include_str!("012_stock_links.sql"),
+    include_str!("013_monthly_accounts.sql"),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

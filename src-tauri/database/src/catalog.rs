@@ -39,6 +39,14 @@ pub enum CatalogAction {
         image: ImageEdit,
         stock: Option<StockConfig>,
     },
+    SaveNewStockProduct {
+        product: Box<CatalogAction>,
+    },
+    SaveLinkedProduct {
+        product: Box<CatalogAction>,
+        item_id: String,
+        weighed: bool,
+    },
     DeleteProduct {
         id: String,
     },
@@ -133,7 +141,7 @@ fn snapshot(tx: &Transaction<'_>, management: bool) -> crate::Result<Catalog> {
                 CASE WHEN ?1 THEN p.cost_minor END,p.image,p.active,p.created_at,p.updated_at,p.product_type
          FROM products p JOIN product_variants v ON v.product_id=p.id AND v.pos_unit=1
          JOIN product_categories c ON c.id=p.category_id
-         WHERE ?1 OR (p.active=1 AND c.active=1) ORDER BY p.name,p.id",
+         WHERE p.deleted_at IS NULL AND (?1 OR (p.active=1 AND c.active=1)) ORDER BY p.name,p.id",
     )?;
     let mut products = products
         .query_map([management], |r| {
@@ -246,7 +254,7 @@ fn mutate(
             };
             let (event, id) = if let Some(id) = id {
                 if tx.execute(
-                    "UPDATE product_variants SET price_minor=?1 WHERE product_id=?2 AND pos_unit=1",
+                    "UPDATE product_variants SET price_minor=?1 WHERE product_id=?2 AND pos_unit=1 AND EXISTS(SELECT 1 FROM products WHERE id=?2 AND deleted_at IS NULL)",
                     params![price_minor, id],
                 )? == 0
                 {
@@ -275,28 +283,116 @@ fn mutate(
             }
             (event, id)
         }
-        CatalogAction::DeleteProduct { id } => {
-            let variant: Option<String> = tx
-                .query_row(
-                    "SELECT id FROM product_variants WHERE product_id=?1 AND pos_unit=1",
-                    [&id],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            let Some(variant) = variant else {
+        CatalogAction::SaveNewStockProduct { product } => {
+            let CatalogAction::SaveProduct {
+                id: Some(id),
+                stock: Some(_),
+                ..
+            } = &*product
+            else {
                 return Ok(Err(AuthError::InvalidCatalog));
             };
-            if tx.query_row("SELECT EXISTS(SELECT 1 FROM order_items WHERE variant_id=?1 UNION ALL
-                    SELECT 1 FROM invoice_items WHERE variant_id=?1 UNION ALL SELECT 1 FROM recipes WHERE variant_id=?1 UNION ALL
-                    SELECT 1 FROM product_variants WHERE product_id=?2 AND pos_unit=0 UNION ALL
-                    SELECT 1 FROM inventory_transactions m JOIN inventory_items s ON s.id=m.inventory_item_id WHERE s.product_id=?2)",params![variant,id],|r|r.get::<_,bool>(0))? {
-                return Ok(Err(AuthError::CatalogInUse));
-            }
-            tx.execute("DELETE FROM product_variants WHERE id=?1", [&variant])?;
-            tx.execute("DELETE FROM inventory_items WHERE product_id=?1", [&id])?;
-            tx.execute("DELETE FROM products WHERE id=?1", [&id])?;
-            ("product.deleted", id)
+            if tx.query_row("SELECT EXISTS(SELECT 1 FROM order_items l JOIN orders o ON o.id=l.order_id JOIN product_variants v ON v.id=l.variant_id
+                WHERE v.product_id=?1 AND o.status='open')",[id],|r|r.get::<_,bool>(0))? {return Ok(Err(AuthError::StockTypeLocked));}
+            tx.execute(
+                "UPDATE inventory_items SET product_id=NULL WHERE product_id=?1",
+                [id],
+            )?;
+            tx.execute(
+                "UPDATE products SET linked_inventory_id=NULL WHERE id=?1",
+                [id],
+            )?;
+            return mutate(tx, actor, *product);
         }
+        CatalogAction::SaveLinkedProduct {
+            product,
+            item_id,
+            weighed,
+        } => {
+            let CatalogAction::SaveProduct {
+                id,
+                name,
+                translated_name,
+                category_id,
+                price_minor,
+                cost_minor,
+                active,
+                image,
+                ..
+            } = *product
+            else {
+                return Ok(Err(AuthError::InvalidCatalog));
+            };
+            let existing = id.is_some();
+            let id = id.unwrap_or_else(|| Uuid::new_v4().to_string());
+            let kind = if weighed { "weight" } else { "stock" };
+            let unit: Option<(String, String)> = tx.query_row(
+                "SELECT u.id,u.symbol FROM inventory_items s JOIN units u ON s.unit_id=u.id WHERE s.id=?1 AND s.active=1 AND s.deleted_at IS NULL",
+                [&item_id], |r| Ok((r.get(0)?,r.get(1)?))).optional()?;
+            let Some((unit_id, symbol)) = unit else {
+                return Ok(Err(AuthError::InvalidStock));
+            };
+            if (weighed && symbol != "g")
+                || (!weighed
+                    && !matches!(
+                        symbol.as_str(),
+                        "each" | "bottle" | "can" | "sachet" | "tea_bag"
+                    ))
+            {
+                return Ok(Err(AuthError::InvalidStock));
+            }
+            if existing && tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM order_items l JOIN orders o ON o.id=l.order_id JOIN product_variants v ON v.id=l.variant_id
+                 WHERE v.product_id=?1 AND o.status='open' AND NOT EXISTS(SELECT 1 FROM product_stock_links x
+                 JOIN products p ON p.id=x.product_id WHERE x.product_id=?1 AND x.item_id=?2 AND p.product_type=?3))",
+                params![id,item_id,kind],|r|r.get::<_,bool>(0))? {
+                return Ok(Err(AuthError::StockTypeLocked));
+            }
+            if !existing {
+                tx.execute(
+                    "INSERT INTO products(id,name) VALUES(?1,?2)",
+                    params![id, name],
+                )?;
+                tx.execute(
+                    "INSERT INTO product_variants(id,product_id,unit_id,name,price_minor,pos_unit)
+                    VALUES(?1,?2,?3,'Each',?4,1)",
+                    params![Uuid::new_v4().to_string(), id, unit_id, price_minor],
+                )?;
+            }
+            if let Err(error) = mutate(
+                tx,
+                actor,
+                CatalogAction::SaveProduct {
+                    id: Some(id.clone()),
+                    name,
+                    translated_name,
+                    category_id,
+                    price_minor,
+                    cost_minor,
+                    active,
+                    image,
+                    stock: None,
+                },
+            )? {
+                return Ok(Err(error));
+            }
+            if tx.query_row("SELECT EXISTS(SELECT 1 FROM product_ingredients WHERE product_id=?1 AND (item_id=?2 OR ?3))",
+                params![id,item_id,weighed], |r|r.get::<_,bool>(0))? { return Ok(Err(AuthError::InvalidStock)); }
+            tx.execute(
+                "UPDATE inventory_items SET product_id=NULL WHERE product_id=?1 AND id<>?2",
+                params![id, item_id],
+            )?;
+            tx.execute(
+                "UPDATE products SET product_type=?2,linked_inventory_id=?3 WHERE id=?1",
+                params![id, kind, item_id],
+            )?;
+            tx.execute(
+                "UPDATE product_variants SET unit_id=?2 WHERE product_id=?1 AND pos_unit=1",
+                params![id, unit_id],
+            )?;
+            ("product.stock_linked", id)
+        }
+        CatalogAction::DeleteProduct { .. } => return Ok(Err(AuthError::Forbidden)),
     };
     audit_entity(tx, actor, event, &id)?;
     Ok(Ok(()))

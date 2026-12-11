@@ -40,6 +40,8 @@ pub struct StockConfig {
 #[serde(rename_all = "camelCase")]
 pub struct Balance {
     pub product_id: String,
+    pub item_id: String,
+    pub linked: bool,
     pub name: String,
     pub product_type: String,
     pub on_hand: i64,
@@ -94,14 +96,16 @@ pub(crate) fn balance(tx: &Transaction<'_>, product: &str) -> crate::Result<Opti
     let result = tx
         .query_row(
             "SELECT p.id,p.name,p.product_type,s.on_hand,s.minimum,s.measure_label,
-           COALESCE((SELECT SUM(r.quantity) FROM open_stock_requirements r WHERE r.item_id=s.id),0)
-         FROM inventory_items s JOIN products p ON p.id=s.product_id WHERE p.id=?1",
+           COALESCE((SELECT SUM(r.quantity) FROM open_stock_requirements r WHERE r.item_id=s.id),0), s.id,p.linked_inventory_id IS NOT NULL
+         FROM product_stock_links link JOIN inventory_items s ON s.id=link.item_id JOIN products p ON p.id=link.product_id WHERE p.id=?1",
             [product],
             |r| {
                 let on_hand: i64 = r.get(3)?;
                 let reserved: i64 = r.get(6)?;
                 Ok(Balance {
                     product_id: r.get(0)?,
+                    item_id: r.get(7)?,
+                    linked: r.get(8)?,
                     name: r.get(1)?,
                     product_type: r.get(2)?,
                     on_hand,
@@ -151,7 +155,7 @@ pub(crate) fn record(tx: &Transaction<'_>, change: Change<'_>) -> crate::Result<
 
 fn item_for_product(tx: &Transaction<'_>, product: &str) -> crate::Result<String> {
     Ok(tx.query_row(
-        "SELECT id FROM inventory_items WHERE product_id=?1",
+        "SELECT item_id FROM product_stock_links WHERE product_id=?1",
         [product],
         |row| row.get(0),
     )?)
@@ -175,6 +179,18 @@ pub(crate) fn configure(
             r.get(0)
         })?;
     let next = config.product_type.code();
+    let explicit: Option<String> = tx.query_row(
+        "SELECT linked_inventory_id FROM products WHERE id=?1",
+        [id],
+        |r| r.get(0),
+    )?;
+    if explicit.is_some() {
+        return Ok(if prior == next && config.opening == 0 {
+            Ok(())
+        } else {
+            Err(AuthError::StockTypeLocked)
+        });
+    }
     let previous = balance(tx, id)?;
     if prior != next {
         let linked:bool=tx.query_row(
@@ -229,7 +245,7 @@ pub(crate) fn configure(
 }
 
 fn all(tx: &Transaction<'_>) -> crate::Result<Vec<Balance>> {
-    let mut query=tx.prepare("SELECT product_id FROM inventory_items WHERE product_id IS NOT NULL ORDER BY name,product_id")?;
+    let mut query = tx.prepare("SELECT product_id FROM product_stock_links ORDER BY product_id")?;
     let mut result = Vec::new();
     for item in query.query_map([], |r| r.get::<_, String>(0))? {
         if let Some(row) = balance(tx, &item?)? {
@@ -252,7 +268,7 @@ impl Auth {
                 StockAction::Movements{product_id}=>{
                     let mut query=tx.prepare("SELECT m.id,m.kind,m.quantity_delta_microunits,m.previous_balance,m.resulting_balance,
                         u.display_name,m.reason,m.recorded_at FROM inventory_transactions m JOIN inventory_items s ON s.id=m.inventory_item_id
-                        LEFT JOIN users u ON u.id=m.actor_id WHERE s.product_id=?1 AND m.kind IS NOT NULL ORDER BY m.recorded_at DESC,m.rowid DESC LIMIT 200")?;
+                        LEFT JOIN users u ON u.id=m.actor_id WHERE s.id=(SELECT item_id FROM product_stock_links WHERE product_id=?1) AND m.kind IS NOT NULL ORDER BY m.recorded_at DESC,m.rowid DESC LIMIT 200")?;
                     let rows=query.query_map([product_id],|r|Ok(Movement{id:r.get(0)?,kind:r.get(1)?,quantity:r.get::<_,i64>(2)?/UNIT,
                         previous:r.get(3)?,resulting:r.get(4)?,actor:r.get(5)?,reason:r.get(6)?,recorded_at:r.get(7)?}))?
                         .collect::<rusqlite::Result<_>>()?;

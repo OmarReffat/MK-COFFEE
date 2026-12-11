@@ -9,7 +9,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+mod archive;
 mod finance;
+pub(crate) mod monthly;
+pub use archive::ArchiveRequest;
 pub use finance::FinanceRequest;
 
 type Reply = Result<std::result::Result<Value, AuthError>>;
@@ -48,6 +51,12 @@ pub enum ShopAction {
     SaveIngredients {
         product_id: String,
         lines: Vec<Ingredient>,
+    },
+    Monthly {
+        request: monthly::MonthlyRequest,
+    },
+    Archive {
+        request: ArchiveRequest,
     },
     Finance {
         request: FinanceRequest,
@@ -156,7 +165,7 @@ fn inventory(tx: &Transaction<'_>, costs: bool) -> Result<Value> {
         s.on_hand,(SELECT COALESCE(SUM(quantity),0) FROM open_stock_requirements WHERE item_id=s.id),
         s.minimum,s.active AND COALESCE(p.active,1),s.product_id,s.package_size,CASE WHEN ?1 THEN s.average_cost_micro END,s.active,s.optional_extra
         FROM inventory_items s JOIN units u ON u.id=s.unit_id LEFT JOIN products p ON p.id=s.product_id
-        ORDER BY s.name,s.id",[costs], |r| {
+        WHERE s.deleted_at IS NULL ORDER BY s.name,s.id",[costs], |r| {
         let physical=r.get::<_,i64>(6)?;
         let reserved=r.get::<_,i64>(7)?;
         Ok(json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"translated":r.get::<_,Option<String>>(2)?,
@@ -237,7 +246,7 @@ fn save_item(tx: &Transaction<'_>, actor: &str, item: ItemEdit) -> Reply {
             name=CASE WHEN product_id IS NULL THEN ?2 ELSE name END,translated_name=NULLIF(?3,''),category_id=?4,
             notes=?5,minimum=?6,package_size=?7,active=?8,optional_extra=?10,
             unit_id=(SELECT id FROM units WHERE symbol=?9)
-            WHERE id=?1 AND (unit_id=(SELECT id FROM units WHERE symbol=?9)
+            WHERE id=?1 AND deleted_at IS NULL AND (unit_id=(SELECT id FROM units WHERE symbol=?9)
             OR (?9 IN ('each','bottle','can','sachet','tea_bag') AND EXISTS(
                 SELECT 1 FROM units u WHERE u.id=inventory_items.unit_id AND u.symbol IN ('each','bottle','can','sachet','tea_bag')))
             OR (
@@ -333,7 +342,7 @@ fn adjustment(
     Ok(Ok(inventory(tx, true)?))
 }
 
-fn priced(cost: Option<i64>, amount: i64) -> Option<i64> {
+pub(crate) fn priced(cost: Option<i64>, amount: i64) -> Option<i64> {
     i64::try_from(
         (i128::from(cost?) * i128::from(amount) + i128::from(COST_SCALE) / 2)
             / i128::from(COST_SCALE),
@@ -364,7 +373,7 @@ fn save_ingredients(tx: &Transaction<'_>, actor: &str, id: &str, lines: &[Ingred
     tx.execute("DELETE FROM product_ingredients WHERE product_id=?1", [id])?;
     for line in lines {
         if !(1..=1_000_000).contains(&line.quantity) || tx.execute("INSERT INTO product_ingredients(product_id,item_id,quantity,condition)
-            SELECT ?1,id,?3,?4 FROM inventory_items WHERE id=?2 AND active=1 AND product_id IS NOT ?1
+            SELECT ?1,id,?3,?4 FROM inventory_items WHERE id=?2 AND active=1 AND deleted_at IS NULL AND NOT EXISTS(SELECT 1 FROM product_stock_links WHERE product_id=?1 AND item_id=?2)
             ON CONFLICT DO NOTHING",params![id,line.item_id,line.quantity,line.condition.code()])?!=1 {
             return Ok(Err(AuthError::InvalidStock));
         }
@@ -385,7 +394,7 @@ pub(crate) fn snapshot(tx: &Transaction<'_>, line: &str, product: &str) -> Resul
 pub(crate) fn shortage(tx: &Transaction<'_>, order: &str) -> Result<Option<String>> {
     Ok(tx.query_row("SELECT s.name FROM inventory_items s
         WHERE s.id IN (SELECT item_id FROM open_stock_requirements WHERE order_id=?1)
-        AND (s.active=0 OR s.on_hand<(SELECT SUM(quantity) FROM open_stock_requirements WHERE item_id=s.id))
+        AND (s.deleted_at IS NOT NULL OR s.deleted_at IS NOT NULL OR s.active=0 OR s.on_hand<(SELECT SUM(quantity) FROM open_stock_requirements WHERE item_id=s.id))
         ORDER BY s.name LIMIT 1",[order],|r|r.get(0)).optional()?)
 }
 
@@ -457,6 +466,7 @@ pub(crate) fn consume(tx: &Transaction<'_>, sale: Consumption<'_>) -> Result<Opt
 impl Auth {
     pub fn check_shop_export(&self, name: &str) -> std::result::Result<(), AuthError> {
         let required = match name {
+            "mk-coffee-monthly.csv" => "",
             "mk-coffee-purchases.csv" => "purchases.read",
             "mk-coffee-expenses.csv" => "expenses.read",
             "mk-coffee-inventory.csv" | "mk-coffee-lowStockReport.csv" => "inventory.read",
@@ -465,7 +475,14 @@ impl Auth {
             "mk-coffee-salesReport.csv" | "mk-coffee-productResults.csv" => "reports.sales.read",
             _ => return Err(AuthError::InvalidProfile),
         };
-        self.authorized(&[required], |_, _| Ok(Ok(())))
+        self.authorized(
+            if required.is_empty() {
+                &[]
+            } else {
+                std::slice::from_ref(&required)
+            },
+            |_, _| Ok(Ok(())),
+        )
     }
 
     pub fn shop_action(&self, action: ShopAction) -> std::result::Result<Value, AuthError> {
@@ -480,16 +497,25 @@ impl Auth {
                 "products.manage"
             }
             ShopAction::Finance { request } => request.permission(),
+            ShopAction::Archive { .. } => "cash.manage",
+            ShopAction::Monthly { .. } => "",
         };
-        self.authorized(&[permission], |tx, actor| {
-            tx.execute_batch("SAVEPOINT shop_action")?;
-            let result = execute(tx, actor, action)?;
-            if result.is_err() {
-                tx.execute_batch("ROLLBACK TO shop_action")?;
-            }
-            tx.execute_batch("RELEASE shop_action")?;
-            Ok(result)
-        })
+        self.authorized(
+            if permission.is_empty() {
+                &[]
+            } else {
+                std::slice::from_ref(&permission)
+            },
+            |tx, actor| {
+                tx.execute_batch("SAVEPOINT shop_action")?;
+                let result = execute(tx, actor, action)?;
+                if result.is_err() {
+                    tx.execute_batch("ROLLBACK TO shop_action")?;
+                }
+                tx.execute_batch("RELEASE shop_action")?;
+                Ok(result)
+            },
+        )
     }
 }
 
@@ -510,6 +536,8 @@ fn execute(tx: &Transaction<'_>, actor: &str, action: ShopAction) -> Reply {
             save_ingredients(tx, actor, &product_id, &lines)
         }
         ShopAction::Finance { request } => finance::execute(tx, actor, request),
+        ShopAction::Archive { request } => archive::execute(tx, actor, request),
+        ShopAction::Monthly { request } => monthly::execute(tx, actor, request),
         ShopAction::Movements { id } => {
             let rows=read_rows(tx,"SELECT m.kind,m.quantity_delta_microunits,m.previous_balance,m.resulting_balance,m.reason,
                     m.recorded_at,u.display_name,m.cost_minor FROM inventory_transactions m LEFT JOIN users u ON u.id=m.actor_id

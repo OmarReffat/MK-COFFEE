@@ -103,6 +103,15 @@ pub enum PosAction {
         revision: i64,
         reason: String,
     },
+    MonthlyCheckout {
+        id: String,
+        revision: i64,
+        user_id: String,
+    },
+    MonthlyQuote {
+        id: String,
+        revision: i64,
+    },
     Checkout {
         id: String,
         revision: i64,
@@ -202,6 +211,7 @@ pub enum PosResponse {
     History(Vec<InvoiceSummary>),
     ExtraOptions(Vec<Extra>),
     Shortage(Option<String>),
+    MonthlyQuote(i64),
 }
 
 fn totals(lines: &[Line], kind: &str, value: i64) -> Result<Totals, AuthError> {
@@ -421,7 +431,7 @@ fn set_line(
                 } else {
                     if quantity > existing.quantity && !tx.query_row(
                         "SELECT EXISTS(SELECT 1 FROM products p JOIN product_categories c ON c.id=p.category_id
-                         WHERE p.id=?1 AND p.active=1 AND c.active=1)", [&product_id], |r|r.get::<_,bool>(0),
+                         WHERE p.id=?1 AND p.active=1 AND p.deleted_at IS NULL AND c.active=1)", [&product_id], |r|r.get::<_,bool>(0),
                     )? { return Ok(Err(AuthError::ProductUnavailable)); }
                     tx.execute("UPDATE order_items SET quantity_microunits=?1 WHERE order_id=?2 AND variant_id IN (SELECT id FROM product_variants WHERE product_id=?3 AND pos_unit=1)",params![quantity*UNIT,id,product_id])?;
                 }
@@ -450,7 +460,7 @@ fn set_line(
         "INSERT INTO order_items(id,order_id,variant_id,quantity_microunits,unit_price_minor,pos_name,pos_translated_name,pos_unit_cost,sale_measure)
          SELECT ?1,?2,v.id,?3,v.price_minor,p.name,p.translated_name,p.cost_minor,CASE WHEN p.product_type='weight' THEN 'gram' ELSE 'unit' END
          FROM product_variants v JOIN products p ON p.id=v.product_id JOIN product_categories c ON c.id=p.category_id
-         WHERE p.id=?4 AND v.pos_unit=1 AND p.active=1 AND c.active=1",
+         WHERE p.id=?4 AND v.pos_unit=1 AND p.active=1 AND p.deleted_at IS NULL AND c.active=1",
         params![line_id,id,quantity*UNIT,product_id],
     )?;
     if added == 0 {
@@ -461,9 +471,9 @@ fn set_line(
 }
 
 const INVOICE_SELECT: &str =
-    "SELECT i.number,i.issued_at,i.cashier_name,i.table_number,i.table_name,p.method,
+    "SELECT i.number,i.issued_at,i.cashier_name,i.table_number,i.table_name,COALESCE(p.method,'monthly'),
     i.total_minor,i.subtotal_minor,i.discount_minor,p.cash_received_minor,p.cash_change_minor,i.id,i.status
-    FROM invoices i JOIN payments p ON p.invoice_id=i.id AND p.pos=1";
+    FROM invoices i LEFT JOIN payments p ON p.invoice_id=i.id AND p.pos=1";
 
 fn summary(r: &Row<'_>) -> rusqlite::Result<InvoiceSummary> {
     Ok(InvoiceSummary {
@@ -533,13 +543,72 @@ fn invoice(tx: &Transaction<'_>, number: i64) -> crate::Result<Result<Invoice, A
     Ok(Ok(result))
 }
 
+fn monthly_cost(
+    tx: &Transaction<'_>,
+    line: &str,
+    fallback: Option<i64>,
+    quantity: i64,
+) -> crate::Result<Option<i64>> {
+    let mut stmt = tx.prepare(
+        "SELECT SUM(r.quantity),s.average_cost_micro FROM open_stock_requirements r
+        JOIN inventory_items s ON s.id=r.item_id WHERE r.line_id=?1 GROUP BY r.item_id,r.direct",
+    )?;
+    let mut rows = stmt.query([line])?;
+    let mut cost = 0_i64;
+    let mapped: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM open_stock_requirements WHERE line_id=?1 AND direct=1
+           UNION ALL SELECT 1 FROM order_ingredients i JOIN order_items l ON l.id=i.line_id
+           JOIN orders o ON o.id=l.order_id WHERE l.id=?1
+           AND (i.condition='always' OR (i.condition='takeaway' AND o.table_id IS NULL)
+              OR (i.condition='dine_in' AND o.table_id IS NOT NULL)))",
+        [line],
+        |row| row.get(0),
+    )?;
+    while let Some(row) = rows.next()? {
+        let Some(value) = shop::priced(row.get(1)?, row.get(0)?) else {
+            return Ok(None);
+        };
+        cost = cost
+            .checked_add(value)
+            .ok_or(crate::DatabaseError::IntegrityFailure)?;
+    }
+    Ok(if mapped {
+        Some(cost)
+    } else {
+        fallback.and_then(|v| v.checked_mul(quantity)?.checked_add(cost))
+    })
+}
+
+fn monthly_total(tx: &Transaction<'_>, id: &str) -> crate::Result<Option<i64>> {
+    let mut stmt = tx.prepare(
+        "SELECT id,pos_unit_cost,quantity_microunits/1000000 FROM order_items WHERE order_id=?1",
+    )?;
+    let mut rows = stmt.query([id])?;
+    let mut total = 0_i64;
+    while let Some(row) = rows.next()? {
+        let line: String = row.get(0)?;
+        let Some(cost) = monthly_cost(tx, &line, row.get(1)?, row.get(2)?)? else {
+            return Ok(None);
+        };
+        total = total
+            .checked_add(cost)
+            .ok_or(crate::DatabaseError::IntegrityFailure)?;
+    }
+    Ok(Some(total))
+}
+
+#[derive(Clone, Copy)]
+enum Tender<'a> {
+    Retail(Method, Option<i64>),
+    Monthly(&'a str),
+}
+
 fn checkout(
     tx: &Transaction<'_>,
     actor: &str,
     id: &str,
     revision: i64,
-    method: Method,
-    received: Option<i64>,
+    tender: Tender<'_>,
 ) -> crate::Result<Result<PosResponse, AuthError>> {
     let previous: Option<i64> = tx
         .query_row(
@@ -549,6 +618,19 @@ fn checkout(
         )
         .optional()?;
     if let Some(previous) = previous {
+        let billed: Option<String> = tx.query_row(
+            "SELECT monthly_user_id FROM invoices WHERE number=?1",
+            [previous],
+            |r| r.get(0),
+        )?;
+        if billed.as_deref()
+            != match tender {
+                Tender::Monthly(user) => Some(user),
+                Tender::Retail(..) => None,
+            }
+        {
+            return Ok(Err(AuthError::OrderClosed));
+        }
         return Ok(invoice(tx, previous)?.and_then(|invoice| {
             if invoice.summary.status == "deleted" {
                 Err(AuthError::OrderClosed)
@@ -568,16 +650,44 @@ fn checkout(
     if shop::shortage(tx, id)?.is_some() {
         return Ok(Err(AuthError::InsufficientStock));
     }
-    let due = current.totals.total_minor;
-    let change = match (method, received) {
-        (Method::Cash, Some(cash)) if (0..=MAX_MINOR).contains(&cash) => {
-            if cash < due {
-                return Ok(Err(AuthError::InsufficientCash));
+    let (due, subtotal, discount, monthly_user, payment) = match tender {
+        Tender::Monthly(user) => {
+            if !tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM monthly_accounts a JOIN users u ON u.id=a.user_id
+                WHERE a.user_id=?1 AND a.enabled=1 AND u.active=1)",
+                [user],
+                |r| r.get::<_, bool>(0),
+            )? {
+                return Ok(Err(AuthError::InvalidPayment));
             }
-            Some(cash - due)
+            let Some(total) = monthly_total(tx, id)? else {
+                return Ok(Err(AuthError::MissingCost));
+            };
+            if total > MAX_MINOR {
+                return Ok(Err(AuthError::TotalLimit));
+            }
+            (total, total, 0, Some(user), None)
         }
-        (Method::Card | Method::Electronic, None) => None,
-        _ => return Ok(Err(AuthError::InvalidPayment)),
+        Tender::Retail(method, received) => {
+            let due = current.totals.total_minor;
+            let change = match (method, received) {
+                (Method::Cash, Some(cash)) if (0..=MAX_MINOR).contains(&cash) => {
+                    if cash < due {
+                        return Ok(Err(AuthError::InsufficientCash));
+                    }
+                    Some(cash - due)
+                }
+                (Method::Card | Method::Electronic, None) => None,
+                _ => return Ok(Err(AuthError::InvalidPayment)),
+            };
+            (
+                due,
+                current.totals.subtotal_minor,
+                current.totals.discount_minor,
+                None,
+                Some((method, received, change)),
+            )
+        }
     };
     let last: i64 = tx.query_row("SELECT COALESCE(MAX(number),0) FROM invoices", [], |r| {
         r.get(0)
@@ -587,13 +697,15 @@ fn checkout(
     };
     let invoice_id = Uuid::new_v4().to_string();
     tx.execute(
-        "INSERT INTO invoices(id,order_id,business_date,issued_at,currency,total_minor,number,subtotal_minor,discount_minor,cashier_id,cashier_name,table_number,table_name)
-         SELECT ?1,?2,date('now','localtime'),strftime('%Y-%m-%dT%H:%M:%fZ','now'),'EGP',?3,?4,?5,?6,id,display_name,?8,?9 FROM users WHERE id=?7",
-        params![invoice_id,id,due,number,current.totals.subtotal_minor,current.totals.discount_minor,actor,current.table_number,current.table_name],
+        "INSERT INTO invoices(id,order_id,business_date,issued_at,currency,total_minor,number,subtotal_minor,discount_minor,cashier_id,cashier_name,table_number,table_name,monthly_user_id)
+         SELECT ?1,?2,date('now','localtime'),strftime('%Y-%m-%dT%H:%M:%fZ','now'),'EGP',?3,?4,?5,?6,id,display_name,?8,?9,?10 FROM users WHERE id=?7",
+        params![invoice_id,id,due,number,subtotal,discount,actor,current.table_number,current.table_name,monthly_user],
     )?;
-    tx.execute("INSERT INTO payments(id,invoice_id,amount_minor,method,received_at,cash_received_minor,cash_change_minor,pos)
+    if let Some((method, received, change)) = payment {
+        tx.execute("INSERT INTO payments(id,invoice_id,amount_minor,method,received_at,cash_received_minor,cash_change_minor,pos)
         VALUES(?1,?2,?3,?4,strftime('%Y-%m-%dT%H:%M:%fZ','now'),?5,?6,1)",
         params![Uuid::new_v4().to_string(),invoice_id,due,method.code(),received,change])?;
+    }
     let mut source = tx.prepare(
         "SELECT i.variant_id,i.pos_name,i.pos_translated_name,i.quantity_microunits,i.unit_price_minor,i.pos_unit_cost,i.sale_measure,i.id,c.name
          FROM order_items i JOIN product_variants v ON v.id=i.variant_id
@@ -602,10 +714,22 @@ fn checkout(
     let mut cumulative = 0_i64;
     while let Some(r) = rows.next()? {
         let quantity = r.get::<_, i64>(3)?;
-        let price = r.get::<_, i64>(4)?;
+        let mut price = r.get::<_, i64>(4)?;
         let measure: String = r.get(6)?;
-        let total = line_amount(quantity / UNIT, price, &measure)
-            .map_err(|_| crate::DatabaseError::IntegrityFailure)?;
+        let total = if monthly_user.is_some() {
+            let Some(cost) = monthly_cost(tx, &r.get::<_, String>(7)?, r.get(5)?, quantity / UNIT)?
+            else {
+                return Ok(Err(AuthError::MissingCost));
+            };
+            let units = quantity / UNIT;
+            price = ((i128::from(cost) * if measure == "gram" { 1000 } else { 1 }
+                + i128::from(units) / 2)
+                / i128::from(units)) as i64;
+            cost
+        } else {
+            line_amount(quantity / UNIT, price, &measure)
+                .map_err(|_| crate::DatabaseError::IntegrityFailure)?
+        };
         let line_id = Uuid::new_v4().to_string();
         tx.execute("INSERT INTO invoice_items(id,invoice_id,variant_id,name_snapshot,translated_snapshot,unit_snapshot,
             quantity_microunits,unit_price_minor,total_minor,historical_cost_minor,sale_measure) VALUES(?1,?2,?3,?4,?5,?10,?6,?7,?8,?9,?11)",
@@ -633,9 +757,13 @@ fn checkout(
         };
         let prior = discount(cumulative);
         cumulative += total;
-        let net = total - (discount(cumulative) - prior);
+        let net = if monthly_user.is_some() {
+            total
+        } else {
+            total - (discount(cumulative) - prior)
+        };
         tx.execute("UPDATE invoice_items SET checkout_cost_minor=?2,category_snapshot=?3,checkout_net_minor=?4 WHERE id=?1",
-            params![line_id,cost,r.get::<_,Option<String>>(8)?,net])?;
+            params![line_id,if monthly_user.is_some(){Some(total)}else{cost},r.get::<_,Option<String>>(8)?,net])?;
     }
     tx.execute(
         "UPDATE orders SET status='completed',revision=revision+1 WHERE id=?1",
@@ -756,7 +884,7 @@ fn execute(
         }
         PosAction::ExtraOptions => {
             let mut stmt=tx.prepare("SELECT s.id,s.name,u.symbol,0 FROM inventory_items s JOIN units u ON u.id=s.unit_id
-                WHERE s.active=1 AND s.optional_extra=1 AND s.product_id IS NULL ORDER BY s.name")?;
+                WHERE s.active=1 AND s.deleted_at IS NULL AND s.optional_extra=1 AND NOT EXISTS(SELECT 1 FROM product_stock_links l WHERE l.item_id=s.id) ORDER BY s.name")?;
             let rows = stmt
                 .query_map([], extra_row)?
                 .collect::<rusqlite::Result<_>>()?;
@@ -778,7 +906,7 @@ fn execute(
             if quantity==0 {
                 tx.execute("DELETE FROM order_extras WHERE order_id=?1 AND item_id=?2",params![id,item_id])?;
             } else if tx.execute("INSERT INTO order_extras(order_id,item_id,quantity) SELECT ?1,id,?3 FROM inventory_items
-                WHERE id=?2 AND active=1 AND optional_extra=1 AND product_id IS NULL
+                WHERE id=?2 AND active=1 AND deleted_at IS NULL AND optional_extra=1 AND NOT EXISTS(SELECT 1 FROM product_stock_links l WHERE l.item_id=inventory_items.id)
                 ON CONFLICT(order_id,item_id) DO UPDATE SET quantity=excluded.quantity",params![id,item_id,quantity])?!=1 {
                 return Ok(Err(AuthError::InvalidStock));
             }
@@ -841,14 +969,47 @@ fn execute(
             revision,
             method,
             received_minor,
-        } => checkout(tx, actor, &id, revision, method, received_minor),
-        PosAction::Invoice { number } => Ok(invoice(tx, number)?.and_then(|invoice| {
-            if invoice.summary.status == "deleted" {
-                Err(AuthError::OrderMissing)
-            } else {
-                Ok(PosResponse::Invoice(invoice))
+        } => checkout(
+            tx,
+            actor,
+            &id,
+            revision,
+            Tender::Retail(method, received_minor),
+        ),
+        PosAction::MonthlyCheckout {
+            id,
+            revision,
+            user_id,
+        } => {
+            if !shop::monthly::can_checkout(tx, actor)? {
+                return Ok(Err(AuthError::Forbidden));
             }
-        })),
+            checkout(tx, actor, &id, revision, Tender::Monthly(&user_id))
+        }
+        PosAction::MonthlyQuote { id, revision } => {
+            if !shop::monthly::can_checkout(tx, actor)? {
+                return Ok(Err(AuthError::Forbidden));
+            }
+            if let Err(error) = open_order(tx, &id, revision)? {
+                return Ok(Err(error));
+            }
+            Ok(monthly_total(tx, &id)?
+                .map(PosResponse::MonthlyQuote)
+                .ok_or(AuthError::MissingCost))
+        }
+        PosAction::Invoice { number } => {
+            if tx.query_row("SELECT EXISTS(SELECT 1 FROM invoices WHERE number=?1 AND monthly_user_id IS NOT NULL
+                AND monthly_user_id<>?2)",params![number,actor],|r|r.get::<_,bool>(0))? && !shop::monthly::owner(tx,actor)? {
+                return Ok(Err(AuthError::Forbidden));
+            }
+            Ok(invoice(tx, number)?.and_then(|invoice| {
+                if invoice.summary.status == "deleted" {
+                    Err(AuthError::OrderMissing)
+                } else {
+                    Ok(PosResponse::Invoice(invoice))
+                }
+            }))
+        }
         PosAction::Invoices {
             number,
             date,
@@ -866,7 +1027,7 @@ fn execute(
                     return Ok(Err(AuthError::InvalidFilter));
                 }
             }
-            let mut query=tx.prepare(&format!("{INVOICE_SELECT} WHERE i.number IS NOT NULL AND i.status<>'deleted'
+            let mut query=tx.prepare(&format!("{INVOICE_SELECT} WHERE i.number IS NOT NULL AND i.monthly_user_id IS NULL AND i.status<>'deleted'
                 AND (?1 IS NULL OR i.number=?1) AND (?2 IS NULL OR i.business_date=?2)
                 AND (?3 IS NULL OR p.method=?3) AND (?4 IS NULL OR i.number<?4) ORDER BY i.number DESC LIMIT ?5"))?;
             let records = query
@@ -961,6 +1122,7 @@ pub enum InvoiceAdminResponse {
     History(Vec<InvoiceSummary>),
     ExtraOptions(Vec<Extra>),
     Shortage(Option<String>),
+    MonthlyQuote(i64),
     Invoice(Box<Invoice>),
 }
 
@@ -1038,7 +1200,7 @@ impl Auth {
 
     pub fn net_sales(&self) -> Result<i64, AuthError> {
         self.authorized(&["reports.sales.read"],|tx,_| {
-            Ok(Ok(tx.query_row("SELECT COALESCE(SUM(total_minor),0) FROM invoices WHERE number IS NOT NULL AND status='paid'",[],|r|r.get(0))?))
+            Ok(Ok(tx.query_row("SELECT COALESCE(SUM(total_minor),0) FROM invoices WHERE number IS NOT NULL AND monthly_user_id IS NULL AND status='paid'",[],|r|r.get(0))?))
         })
     }
 }
@@ -1469,7 +1631,7 @@ mod tests {
             auth.catalog_action(CatalogAction::DeleteProduct {
                 id: product.clone()
             }),
-            Err(AuthError::CatalogInUse)
+            Err(AuthError::Forbidden)
         ));
         assert!(matches!(
             auth.catalog_action(CatalogAction::DeleteCategory { id: category }),

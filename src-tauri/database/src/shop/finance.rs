@@ -230,7 +230,7 @@ fn purchase(tx: &Transaction<'_>, actor: &str, input: Purchase<'_>) -> Reply {
         let Some((name, base)) = tx
             .query_row(
                 "SELECT s.name,u.symbol FROM inventory_items s JOIN units u ON u.id=s.unit_id
-            WHERE s.id=?1 AND s.active=1",
+            WHERE s.id=?1 AND s.active=1 AND s.deleted_at IS NULL",
                 [&line.item_id],
                 |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
             )
@@ -562,6 +562,7 @@ const CASH_MOVEMENTS: &str = "
     FROM expenses WHERE method='cash' AND cancelled_at IS NOT NULL
     UNION ALL SELECT business_date,recorded_at,kind,CASE WHEN kind IN ('withdrawal','refund') THEN -amount_minor ELSE amount_minor END
     FROM shop_cash_events WHERE kind IN ('addition','withdrawal','refund')
+    UNION ALL SELECT business_date,recorded_at,'monthly_settlement',amount_minor FROM monthly_settlements WHERE method='cash'
 ";
 
 fn cash_at(tx: &Transaction<'_>, date: &str, inclusive: bool) -> Result<i64> {
@@ -708,7 +709,7 @@ fn dashboard(tx: &Transaction<'_>, actor: &str, from: &str, to: &str) -> Reply {
         "SELECT COALESCE(SUM(subtotal_minor),0),COALESCE(SUM(discount_minor),0),
         COALESCE(SUM(total_minor) FILTER(WHERE status='paid'),0),COUNT(*) FILTER(WHERE status='paid'),
         COALESCE(SUM(total_minor) FILTER(WHERE status='cancelled'),0),COALESCE(SUM(total_minor) FILTER(WHERE status='deleted'),0)
-        FROM invoices WHERE number IS NOT NULL AND business_date BETWEEN ?1 AND ?2 AND (?3 OR status<>'deleted')",params![from,to,show_deleted],
+        FROM invoices WHERE monthly_user_id IS NULL AND number IS NOT NULL AND business_date BETWEEN ?1 AND ?2 AND (?3 OR status<>'deleted')",params![from,to,show_deleted],
         |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?)))?;
     let (spent,operating):(i64,i64)=tx.query_row("SELECT
         (SELECT COALESCE(SUM(l.total_minor),0) FROM purchases p JOIN purchase_items l ON l.purchase_id=p.id
@@ -734,18 +735,18 @@ fn dashboard(tx: &Transaction<'_>, actor: &str, from: &str, to: &str) -> Reply {
             (SELECT COALESCE(SUM(value),0) FROM losses),(SELECT COALESCE(SUM(value),0) FROM reversed),
             (SELECT COUNT(*)-COUNT(value) FROM losses)+(SELECT COUNT(*)-COUNT(value) FROM reversed)
         FROM invoices i JOIN invoice_items l ON l.invoice_id=i.id
-        WHERE i.status='paid' AND i.number IS NOT NULL AND i.business_date BETWEEN ?1 AND ?2",
+        WHERE i.monthly_user_id IS NULL AND i.status='paid' AND i.number IS NOT NULL AND i.business_date BETWEEN ?1 AND ?2",
         params![from,to],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?)))?
     } else {
         (0, 0, 0, 0, 0)
     };
     let trend=read_rows(tx,"SELECT CASE WHEN ?1=?2 THEN strftime('%H:00',issued_at,'localtime') ELSE business_date END slot,
-        SUM(total_minor) FROM invoices WHERE number IS NOT NULL AND status='paid' AND business_date BETWEEN ?1 AND ?2
+        SUM(total_minor) FROM invoices WHERE monthly_user_id IS NULL AND number IS NOT NULL AND status='paid' AND business_date BETWEEN ?1 AND ?2
         GROUP BY slot ORDER BY slot",params![from,to],|r|Ok(json!({"label":r.get::<_,String>(0)?,"amount":r.get::<_,i64>(1)?})))?;
     let methods = read_rows(
         tx,
         "SELECT p.method,SUM(p.amount_minor) FROM invoices i JOIN payments p ON p.invoice_id=i.id
-        WHERE i.status='paid' AND p.pos=1 AND i.business_date BETWEEN ?1 AND ?2 GROUP BY p.method",
+        WHERE i.monthly_user_id IS NULL AND i.status='paid' AND p.pos=1 AND i.business_date BETWEEN ?1 AND ?2 GROUP BY p.method",
         params![from, to],
         |r| Ok(json!({"label":r.get::<_,String>(0)?,"amount":r.get::<_,i64>(1)?})),
     )?;
@@ -754,7 +755,7 @@ fn dashboard(tx: &Transaction<'_>, actor: &str, from: &str, to: &str) -> Reply {
         CASE WHEN ?3 AND COUNT(*)=COUNT(l.checkout_cost_minor) AND COUNT(*)=COUNT(l.checkout_net_minor)
           THEN SUM(l.checkout_net_minor-l.checkout_cost_minor) END
         FROM invoices i JOIN invoice_items l ON l.invoice_id=i.id
-        WHERE i.status='paid' AND i.number IS NOT NULL AND i.business_date BETWEEN ?1 AND ?2
+        WHERE i.monthly_user_id IS NULL AND i.status='paid' AND i.number IS NOT NULL AND i.business_date BETWEEN ?1 AND ?2
         GROUP BY l.name_snapshot,l.translated_snapshot,l.sale_measure,l.category_snapshot ORDER BY SUM(l.total_minor) DESC LIMIT 200",
         params![from,to,profit],|r|Ok(json!({"name":r.get::<_,String>(0)?,"translated":r.get::<_,Option<String>>(1)?,
             "unit":r.get::<_,String>(2)?,"quantity":r.get::<_,i64>(3)?,"amount":r.get::<_,i64>(4)?,
@@ -794,7 +795,7 @@ fn dashboard(tx: &Transaction<'_>, actor: &str, from: &str, to: &str) -> Reply {
             "translated":r.get::<_,Option<String>>(1)?,"unit":r.get::<_,String>(2)?,"physical":r.get::<_,i64>(3)?,
             "available":r.get::<_,i64>(4)?,"count":r.get::<_,i64>(5)?})))?;
     let sales_categories=read_rows(tx,"SELECT COALESCE(l.category_snapshot,''),SUM(l.total_minor)
-        FROM invoices i JOIN invoice_items l ON l.invoice_id=i.id WHERE i.status='paid' AND i.number IS NOT NULL
+        FROM invoices i JOIN invoice_items l ON l.invoice_id=i.id WHERE i.monthly_user_id IS NULL AND i.status='paid' AND i.number IS NOT NULL
         AND i.business_date BETWEEN ?1 AND ?2 GROUP BY l.category_snapshot ORDER BY SUM(l.total_minor) DESC",
         params![from,to],|r|Ok(json!({"label":r.get::<_,String>(0)?,"amount":r.get::<_,i64>(1)?})))?;
     let activity=read_rows(tx,"SELECT action,recorded_at,entity_id FROM audit_events
@@ -806,13 +807,13 @@ fn dashboard(tx: &Transaction<'_>, actor: &str, from: &str, to: &str) -> Reply {
             stock.is_some(),show_deleted],|r|Ok(json!({"action":r.get::<_,String>(0)?,"date":r.get::<_,String>(1)?,
                 "id":r.get::<_,Option<String>>(2)?})))?;
     let sales_modes=read_rows(tx,"SELECT CASE WHEN table_number IS NULL THEN 'takeaway' ELSE 'dine_in' END,SUM(total_minor)
-        FROM invoices WHERE status='paid' AND number IS NOT NULL AND business_date BETWEEN ?1 AND ?2 GROUP BY table_number IS NULL",
+        FROM invoices WHERE monthly_user_id IS NULL AND status='paid' AND number IS NOT NULL AND business_date BETWEEN ?1 AND ?2 GROUP BY table_number IS NULL",
         params![from,to],|r|Ok(json!({"label":r.get::<_,String>(0)?,"amount":r.get::<_,i64>(1)?})))?;
     let recent=read_rows(tx,"SELECT number,issued_at,status,total_minor FROM invoices
         WHERE number IS NOT NULL AND (?3 OR status<>'deleted') AND business_date BETWEEN ?1 AND ?2 ORDER BY number DESC LIMIT 10",
         params![from,to,show_deleted],|r|Ok(json!({"number":r.get::<_,i64>(0)?,"date":r.get::<_,String>(1)?,
             "status":r.get::<_,String>(2)?,"amount":r.get::<_,i64>(3)?})))?;
-    let previous:i64=tx.query_row("SELECT COALESCE(SUM(total_minor),0) FROM invoices WHERE status='paid' AND number IS NOT NULL
+    let previous:i64=tx.query_row("SELECT COALESCE(SUM(total_minor),0) FROM invoices WHERE monthly_user_id IS NULL AND status='paid' AND number IS NOT NULL
         AND business_date BETWEEN date(?1,printf('-%d days',julianday(?2)-julianday(?1)+1)) AND date(?1,'-1 day')",
         params![from,to],|r|r.get(0))?;
     Ok(Ok(
