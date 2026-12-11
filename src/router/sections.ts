@@ -15,6 +15,7 @@ export const sections = [
   { path: '/products', title: 'products', permission: 'products.read', icon: Package },
   { path: '/purchases', title: 'purchases', permission: 'purchases.read', icon: ClipboardList },
   { path: '/expenses', title: 'expenses', permission: 'expenses.read', icon: CreditCard },
+  { path: '/monthly', title: 'monthlyAccounts', permission: '', icon: FileText },
   { path: '/reports', title: 'reports', permission: 'reports.sales.read', icon: CircleDollarSign },
   { path: '/settings', title: 'settings', permission: 'settings.manage', icon: Settings },
 ] as const

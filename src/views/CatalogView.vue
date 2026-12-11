@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ArchiveButton from '../shop/ArchiveButton.vue'
 import IngredientEditor from '../shop/IngredientEditor.vue'
 import { Coffee, Folder, Package, Plus } from '@lucide/vue'
 import { computed, inject, onMounted, ref } from 'vue'
@@ -8,6 +9,8 @@ import { canAccess } from '../auth/permissions'
 import { t } from '../localization'
 import { catalogAction, minorInput, money, parseMinor, productName } from '../pos/transport'
 import type { Catalog, CatalogAction, Category, ImageEdit, Product } from '../pos/transport'
+import { displayName, shop } from '../shop/transport'
+import type { Inventory } from '../shop/transport'
 import { useRequest } from '../pos/useRequest'
 
 const allowed = inject(canAccess, () => false)
@@ -17,6 +20,14 @@ const route = useRoute()
 const beans = computed(() => route.path === '/beans')
 const productType = ref<ProductType>('regular')
 const priorType = ref<ProductType>()
+const stockSource = ref<'new' | 'existing' | 'replace'>('new')
+const itemId = ref('')
+const itemSearch = ref('')
+const inventory = ref<Inventory>()
+const eligibleItems = computed(() => inventory.value?.items.filter(item => item.active &&
+  (productType.value === 'weight' ? item.unit === 'g' : ['each', 'bottle', 'can', 'sachet', 'tea_bag'].includes(item.unit)) &&
+  (item.id === itemId.value || [item.name, item.translated].some(name => name?.toLowerCase().includes(itemSearch.value.trim().toLowerCase())))) ?? [])
+const selectedItem = computed(() => eligibleItems.value.find(item => item.id === itemId.value))
 const opening = ref(0)
 const minimum = ref(0)
 const measureLabel = ref('')
@@ -55,6 +66,9 @@ function open(type: 'product' | 'category', entry?: Product | Category) {
   id.value = entry?.id ?? null
   priorType.value = product?.productType
   productType.value = product?.productType ?? (beans.value ? 'weight' : 'regular')
+  stockSource.value = product?.stock?.linked ? 'existing' : 'new'
+  itemId.value = product?.stock?.itemId ?? ''
+  itemSearch.value = ''
   opening.value = 0
   minimum.value = product?.stock?.minimum ?? 0
   measureLabel.value = product?.stock?.measureLabel ?? ''
@@ -68,6 +82,9 @@ function open(type: 'product' | 'category', entry?: Product | Category) {
   preview.value = product?.image ?? null
   error.value = undefined
   editor.value?.showModal()
+  if (type === 'product' && allowed('inventory.read')) {
+    void shop<Inventory>({type: 'inventory'}).then(result => { inventory.value = result }).catch(() => { inventory.value = undefined })
+  }
 }
 
 function removeImage() {
@@ -112,7 +129,13 @@ function save() {
     action = {
       type: 'save_product', id: id.value, name: name.value, translatedName: translated.value || null,
       categoryId: category.value, priceMinor, costMinor, active: active.value, image: image.value,
-      stock: { productType: productType.value, opening: productType.value === priorType.value ? 0 : opening.value, minimum: minimum.value, measureLabel: measureLabel.value },
+      stock: { productType: productType.value, opening: productType.value === priorType.value && stockSource.value !== 'replace' ? 0 : opening.value, minimum: minimum.value, measureLabel: measureLabel.value },
+    }
+    if (productType.value !== 'regular' && stockSource.value === 'existing') {
+      if (!selectedItem.value) { error.value = 'invalidStock'; return }
+      action = { type: 'save_linked_product', product: action, itemId: itemId.value, weighed: productType.value === 'weight' }
+    } else if (productType.value !== 'regular' && stockSource.value === 'replace') {
+      action = { type: 'save_new_stock_product', product: action }
     }
   }
   void run(() => catalogAction(action), result => { data.value = result; editor.value?.close() })
@@ -133,6 +156,7 @@ onMounted(load)
 
 <template>
   <section class="pos-workspace" :aria-busy="busy">
+    <RouterLink v-if="allowed('cash.manage')" to="/catalog-archive" class="ui-button px-3 w-fit">{{ t('archiveTitle') }}</RouterLink>
     <header class="pos-heading">
       <h1 class="pos-title"><Package :size="23" aria-hidden="true" />{{ t(beans ? 'beans' : 'products') }}</h1>
       <div v-if="allowed('products.manage') && data" class="pos-tools">
@@ -176,6 +200,7 @@ onMounted(load)
           <RouterLink v-if="product.stock && allowed('inventory.read')" :to="{ path: '/inventory', query: { product: product.id } }" class="ui-button px-3">{{ t('stockMovements') }}</RouterLink>
           <small v-if="product.costMinor !== undefined" class="text-mk-muted">{{ t('cost') }} · <bdi>{{ money(product.costMinor) }}</bdi></small>
           <button v-if="allowed('products.manage')" type="button" class="ui-button w-fit px-3" :disabled="busy" @click="open('product', product)">{{ t('edit') }}</button>
+          <ArchiveButton v-if="allowed('cash.manage')" :id="product.id" :name="productName(product)" @deleted="load" />
           <IngredientEditor v-if="allowed('products.manage') && product.productType !== 'weight'" :product-id="product.id" />
         </div>
       </article>
@@ -201,8 +226,34 @@ onMounted(load)
             </select>
           </label>
           <template v-if="productType !== 'regular'">
+            <label v-if="allowed('inventory.read')" class="grid gap-1">{{ t('stockSource') }}
+              <select v-model="stockSource" class="pos-input">
+                <option value="new">{{ t(id && priorType === productType ? 'stockKeep' : 'stockCreate') }}</option>
+                <option value="existing">{{ t('stockLink') }}</option>
+                <option v-if="id && priorType !== 'regular'" value="replace">{{ t('stockCreate') }}</option>
+              </select>
+            </label>
+            <div v-if="stockSource === 'existing'" class="shop-fields">
+              <label>{{ t('searchStock') }}<input v-model="itemSearch" type="search" class="pos-input" /></label>
+              <label>{{ t('stockItem') }}
+                <select v-model="itemId" class="pos-input" required>
+                  <option value="" disabled>{{ t('stockItem') }}</option>
+                  <option v-for="item in eligibleItems" :key="item.id" :value="item.id">{{ displayName(item) }} · {{ t(item.unit) }}</option>
+                </select>
+              </label>
+              <p v-if="selectedItem">
+                {{ inventory?.categories.find(category => category.id === selectedItem?.categoryId)?.name }}
+                · {{ t('stockPhysical') }} {{ selectedItem.physical }}
+                · {{ t('stockReserved') }} {{ selectedItem.reserved }}
+                · {{ t('stockAvailable') }} {{ selectedItem.available }}
+                <span v-if="allowed('reports.profit.read') && selectedItem.averageCostMicro != null">
+                  · {{ t('averageCost') }} {{ money(selectedItem.averageCostMicro / 1_000_000) }}
+                </span>
+              </p>
+            </div>
+            <template v-else>
             <div class="catalog-prices">
-              <label v-if="productType !== priorType" class="grid gap-1">{{ t('stockOpening') }} ({{ t(productType === 'weight' ? 'gram' : 'each') }})
+              <label v-if="productType !== priorType || stockSource === 'replace'" class="grid gap-1">{{ t('stockOpening') }} ({{ t(productType === 'weight' ? 'gram' : 'each') }})
                 <input v-model.number="opening" class="pos-input" :aria-label="t('stockOpening')" inputmode="numeric" min="0" max="1000000000" :disabled="busy" />
               </label>
               <label class="grid gap-1">{{ t('stockMinimum') }} ({{ t(productType === 'weight' ? 'gram' : 'each') }})
@@ -210,6 +261,7 @@ onMounted(load)
               </label>
             </div>
             <label v-if="productType === 'stock'" class="grid gap-1">{{ t('stockUnit') }}<input v-model="measureLabel" maxlength="40" class="pos-input" :disabled="busy" /></label>
+            </template>
           </template>
           <div class="catalog-prices">
             <label class="grid min-w-0 gap-1">{{ t('price') }} {{ productType === 'weight' ? t('perKg') : '' }}<input v-model="price" :aria-label="t('price')" required inputmode="decimal" dir="ltr" class="pos-input" :disabled="busy" /></label>
@@ -226,7 +278,7 @@ onMounted(load)
         <div class="pos-tools">
           <button type="submit" class="ui-primary px-4" :disabled="busy || imageBusy">{{ t('save') }}</button>
           <button type="button" class="ui-button px-4" :disabled="busy" @click="editor?.close()">{{ t('dismiss') }}</button>
-          <button v-if="id" type="button" class="ui-button px-4 text-mk-red" :disabled="busy" @click="error = undefined; confirmation?.showModal()">{{ t(entryType === 'product' ? 'deleteProduct' : 'deleteCategory') }}</button>
+          <button v-if="id && entryType === 'category'" type="button" class="ui-button px-4 text-mk-red" :disabled="busy" @click="error = undefined; confirmation?.showModal()">{{ t('deleteCategory') }}</button>
         </div>
       </form>
     </dialog>

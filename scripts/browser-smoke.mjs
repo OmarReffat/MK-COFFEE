@@ -86,6 +86,20 @@ try {
               if (request.type === 'movements') return [
                 {kind:'opening',quantity:2000,previous:0,resulting:2000,actor:user.displayName,reason:'رصيد افتتاحي',recordedAt:issuedAt,cost:null},
               ]
+              if (request.type === 'archive') {
+                if (request.request.type === 'inspect') return []
+                if (request.request.type === 'list') return [{
+                  id:'archived-fixture',kind:'product',name:'Archived synthetic tea',reason:'Test archive',date:issuedAt,
+                }]
+              }
+              if (request.type === 'monthly') {
+                if (request.request.type === 'users') return [{id:user.id,name:user.displayName,enabled:true,canCharge:true}]
+                if (request.request.type === 'statement') return {
+                  name:user.displayName,month:request.request.month,opening:0,consumption:35000,payments:10000,outstanding:25000,
+                  lines:[{number:1,date:issuedAt,status:'paid',name:'Synthetic consumption',quantity:20,measure:'each',unitCost:300,cost:6000}],
+                  settlements:[{id:'settlement-fixture',date:issuedAt,amount:10000,method:'cash'}],
+                }
+              }
               if (request.type === 'ingredients') return { ...stock, lines: [{itemId:'beans-stock',quantity:8,condition:'always'}] }
               if (request.type === 'finance') {
                 const entry = request.request
@@ -456,6 +470,25 @@ try {
     await main.getByRole('button', {name:'Ingredients and consumables'}).first().click()
     await page.getByRole('dialog', {name:'Ingredients and consumables'}).getByRole('button', {name:'Add ingredient'}).waitFor()
     await posScreenshot('ingredient-editor')
+    await page.keyboard.press('Escape')
+    await main.getByRole('button', {name:'Add product',exact:true}).click()
+    const productForm = page.getByRole('dialog', {name:'Add product'})
+    await productForm.getByLabel('Product type').selectOption('weight')
+    await posScreenshot('product-create-stock-source')
+    await productForm.getByLabel('Stock source').selectOption('existing')
+    await productForm.getByRole('combobox').filter({has:page.locator('option[value="beans-stock"]')}).selectOption('beans-stock')
+    await productForm.getByText(/1750/).waitFor()
+    await posScreenshot('product-link-existing-inventory')
+    await page.keyboard.press('Escape')
+    await main.getByRole('button', {name:'Delete item'}).first().click()
+    await page.getByRole('dialog', {name:'Delete item'}).waitFor()
+    await posScreenshot('owner-delete-product')
+    await page.goto(origin + '/#/catalog-archive')
+    await main.getByRole('button', {name:'Restore',exact:true}).waitFor()
+    await posScreenshot('owner-restore-product')
+    await page.goto(origin + '/#/monthly')
+    await main.getByText('Synthetic consumption', {exact:false}).waitFor()
+    await posScreenshot('monthly-account-statement')
     await page.goto(origin + '/#/')
     await page.getByRole('button', {name:'Language: العربية'}).click()
     await page.getByRole('button', {name:'الوضع الفاتح'}).click()

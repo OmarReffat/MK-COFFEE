@@ -7,6 +7,7 @@ import { t } from '../localization'
 import type { MessageKey } from '../localization'
 import { money, timestamp } from '../pos/transport'
 import { useRequest } from '../pos/useRequest'
+import ArchiveButton from '../shop/ArchiveButton.vue'
 import CategoryEditor from '../shop/CategoryEditor.vue'
 import { adjustmentKinds, displayName, exportCsv, shop, units } from '../shop/transport'
 import type { Inventory, Item, Movement } from '../shop/transport'
@@ -91,6 +92,7 @@ onMounted(load)
   <section class="pos-workspace">
     <header class="pos-heading"><h1 class="pos-title"><Boxes :size="23" aria-hidden="true" />{{ t('inventory') }}</h1>
       <div class="pos-tools">
+        <RouterLink v-if="allowed('cash.manage')" to="/catalog-archive" class="ui-button px-3">{{ t('archiveTitle') }}</RouterLink>
         <button v-if="allowed('inventory.adjust')" class="ui-primary px-3" @click="editItem()">{{ t('newStockItem') }}</button>
         <RouterLink v-if="allowed('products.read')" to="/beans" class="ui-button px-3">{{ t('beans') }}</RouterLink>
         <button v-if="data" class="ui-button px-3" @click="download">{{ t('exportCsv') }}</button>
@@ -122,6 +124,7 @@ onMounted(load)
             <div><dt>{{ t('minimumStock') }}</dt><dd>{{ row.minimum }} {{ t(row.unit) }}</dd></div>
           </dl>
           <p class="text-sm font-bold" :class="status(row) === 'stockAvailable' ? 'text-mk-green' : 'text-mk-red'">{{ t(status(row)) }}</p>
+          <ArchiveButton v-if="allowed('cash.manage')" :id="row.id" :name="displayName(row)" inventory @deleted="selected = undefined; load()" />
           <button v-if="allowed('inventory.adjust')" class="ui-button mt-2 px-3" @click="editItem(row)">{{ t('edit') }}</button>
         </li>
       </ul>

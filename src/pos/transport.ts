@@ -15,6 +15,8 @@ export type ImageEdit = { type: 'keep' | 'remove' } | { type: 'replace'; data: s
 export type CatalogAction =
   | { type: 'read' | 'manage' }
   | { type: 'save_category'; id: string | null; name: string; active: boolean }
+  | { type: 'save_new_stock_product'; product: Extract<CatalogAction, { type: 'save_product' }> }
+  | { type: 'save_linked_product'; product: Extract<CatalogAction, { type: 'save_product' }>; itemId: string; weighed: boolean }
   | { type: 'delete_category' | 'delete_product'; id: string }
   | { type: 'save_product'; id: string | null; name: string; translatedName: string | null; categoryId: string; priceMinor: number; costMinor: number | null; active: boolean; image: ImageEdit; stock?: StockConfig }
 
@@ -29,7 +31,7 @@ export type Order = {
   lines: Line[]; extras?: OrderExtra[]; totals: Totals
 }
 export type InvoiceStatus = 'paid' | 'cancelled' | 'deleted'
-export type InvoiceSummary = { status?: InvoiceStatus; number: number; issuedAt: string; cashierName: string; tableNumber: number | null; tableName: string | null; method: Method; totalMinor: number }
+export type InvoiceSummary = { status?: InvoiceStatus; number: number; issuedAt: string; cashierName: string; tableNumber: number | null; tableName: string | null; method: Method | 'monthly'; totalMinor: number }
 export type Invoice = InvoiceSummary & Totals & { receivedMinor: number | null; changeMinor: number | null; lines: Line[]; administration?: InvoiceEvent[] }
 type Revision = { id: string; revision: number }
 export type PosAction =
@@ -42,6 +44,8 @@ export type PosAction =
   | ({ type: 'note'; note: string } & Revision)
   | ({ type: 'discount'; kind: DiscountKind; value: number } & Revision)
   | ({ type: 'cancel'; reason: string } & Revision)
+  | ({ type: 'monthly_checkout'; userId: string } & Revision)
+  | ({ type: 'monthly_quote' } & Revision)
   | ({ type: 'checkout'; method: Method; receivedMinor: number | null } & Revision)
   | { type: 'invoice'; number: number }
   | { type: 'invoices'; number: number | null; date: string | null; method: Method | null; before: number | null }
@@ -51,7 +55,7 @@ export const posAction = <T>(request: PosAction) => invoke<T>('pos_action', { re
 export const printReceipt = (number: number) => invoke<void>('print_receipt', { number })
 
 const messages = new Map<unknown, MessageKey>([
-  ['invalid_profile', 'shopInvalid'], ['invalid_stock', 'invalidStock'], ['insufficient_stock', 'insufficientStock'], ['stock_type_locked', 'stockTypeLocked'],
+  ['missing_cost', 'missingMonthlyCost'], ['invalid_profile', 'shopInvalid'], ['invalid_stock', 'invalidStock'], ['insufficient_stock', 'insufficientStock'], ['stock_type_locked', 'stockTypeLocked'],
   ['invalid_credentials', 'invalidCredentials'],
   ['locked', 'locked'], ['forbidden', 'forbidden'], ['invalid_catalog', 'invalidCatalog'], ['catalog_in_use', 'catalogInUse'],
   ['invalid_image', 'invalidImage'], ['product_unavailable', 'productUnavailable'], ['occupied_table', 'occupiedTable'],

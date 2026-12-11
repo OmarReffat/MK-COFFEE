@@ -15,3 +15,7 @@ See the [implementation status](IMPLEMENTATION_STATUS.md) for completed work.
 ## Phase 04 — Shop management
 
 Connected inventory, paid purchases, ingredient and consumable reservations, auditable expenses, a simple cash register, profit snapshots, and the financial dashboard share the offline database. The Phase 04 draft tracks native acceptance checks. Physical device and thermal printing checks remain separate from CI.
+
+## Phase 04.1 acceptance
+
+Verify shared inventory linking and catalog recovery with the packaged Windows build. Confirm the Android runtime, schema 11 backup upgrades, and printing and exports before shop rollout.

@@ -39,3 +39,9 @@ Paid purchases and expenses retain cancellations and actors. Expense corrections
 ## Schema 11
 
 Cash closings retain the expected balance at the instant the count was recorded. Later transactions carry forward from the counted value and the closing variance stays auditable.
+
+## Phase 04.1 schema upgrades
+
+Migration 012 retains the original direct stock relationships through the `product_stock_links` view. A product can link to a shared inventory ID while all reservations and movements continue to use that ID. Reconciliation retains prior movements under their historical IDs and records the counted quantity as an adjustment. Catalog archives retain references used by historical records.
+
+Migration 013 adds monthly-account settings, an optional billed user on invoices, and idempotent settlement records. Monthly checkout snapshots integer cost amounts and uses normal stock consumption in the same transaction. Monthly invoice totals and settlement totals are kept separate from retail turnover. The previous balance carries forward into each statement.

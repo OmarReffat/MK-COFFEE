@@ -257,6 +257,22 @@ try {
     TapButton 'تأكيد الدفع'
     NamedControl ([System.Windows.Automation.ControlType]::Button) 'طباعة أو حفظ PDF' | Out-Null
     AssertStockState 'next'
+    TapLink 'المنتجات'
+    TapButton 'إضافة منتج'
+    TextField 'اسم المنتج' 'Synthetic linked bottle'
+    TextField 'سعر البيع' '25'
+    $combo = [System.Windows.Automation.ControlType]::ComboBox
+    (NamedControl $combo 'نوع المنتج').SetFocus()
+    [System.Windows.Forms.SendKeys]::SendWait('{HOME}{DOWN}')
+    (NamedControl $combo 'مصدر المخزون').SetFocus()
+    [System.Windows.Forms.SendKeys]::SendWait('{HOME}{DOWN}')
+    (NamedControl $combo 'صنف مخزون').SetFocus()
+    [System.Windows.Forms.SendKeys]::SendWait('{END}')
+    CaptureWindow 'windows-existing-inventory-link'
+    TapButton 'حفظ'
+    $linked = [System.Windows.Automation.PropertyCondition]::new($byName, 'Synthetic linked bottle')
+    Wait-ForElement $window $linked 'linked product saved in the packaged app' | Out-Null
+    AssertStockState 'next'
     Write-Output 'Windows packaged POS saved and reopened a mixed order across lock and restart, checked out, and archived a paid invoice'
     Write-Output 'Windows WebView2 rendered and navigated with external proxy traffic blocked'
 } finally {

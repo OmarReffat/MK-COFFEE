@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core'
 export type ProductType = 'regular' | 'stock' | 'weight'
 export type StockConfig = { productType: ProductType; opening: number; minimum: number; measureLabel: string }
 export type Balance = {
+  itemId?: string; linked?: boolean
   productId: string; name: string; productType: ProductType; available: number
   onHand: number; reserved: number; minimum: number; measureLabel: string
 }

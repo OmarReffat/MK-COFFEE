@@ -137,3 +137,9 @@ Phase 04 release recovery uses the original verified run cache. Temporary Action
 ### Private menu starter handover
 
 Generated two schema 11 production-profile starter backups from the supplied café menu. The clean backup contains the catalog, offline product images and estimated stock configuration. The sample backup adds synthetic trading activity. Restored both through the released Phase 04 database backend and tested weighed, prepared takeaway and direct-stock sales on separate copies. The native Windows and Android file-picker flows were outside this verification. Backups and account handover files remain outside the public repository and release.
+
+## Phase 04.1 shop management and monthly accounts
+
+The product editor can create dedicated stock or use an existing inventory item's balance. Schema 12 preserves existing direct links and adds shared links and catalog archival. The Owner can inspect dependencies, archive records with history, restore them, and reconcile duplicate stock using an explicitly counted balance. Schema 13 adds authorized staff consumption at snapshotted cost and separately recorded settlements. Monthly consumption is excluded from retail sales, and only cash settlements increase the till.
+
+Native package and restore results are tracked by the Phase 04.1 delivery workflow. Monthly statements support CSV export and browser printing. Native print behavior must be verified separately.

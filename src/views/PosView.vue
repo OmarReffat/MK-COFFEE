@@ -8,6 +8,7 @@ import ProductTile from '../components/ProductTile.vue'
 import { t } from '../localization'
 import { catalogAction, minorInput, money, parseMinor, parseWeight, posAction, productName } from '../pos/transport'
 import type { Catalog, DiscountKind, Invoice, Line, Method, Order, OrderExtra, PosAction, Product } from '../pos/transport'
+import { shop } from '../shop/transport'
 import { useRequest } from '../pos/useRequest'
 import type { CafeTable } from '../tables/transport'
 import { requestTables, tableStatus } from '../tables/transport'
@@ -77,7 +78,10 @@ function setWeight() {
   changeLine(weighProduct.value.id, weight.value, () => weightDialog.value?.close())
 }
 
-const method = ref<Method>('cash')
+const method = ref<Method | 'monthly'>('cash')
+const monthlyUsers = ref<{id:string;name:string}[]>([])
+const monthlyUser = ref('')
+const costQuote = ref<number | null>(null)
 const cash = ref('')
 const discountKind = ref<DiscountKind>('none')
 const discountValue = ref('')
@@ -192,7 +196,19 @@ function openCheckout() {
   error.value = undefined
   method.value = 'cash'
   cash.value = ''
+  monthlyUser.value = ''
+  costQuote.value = null
+  void shop<{id:string;name:string}[]>({type:'monthly',request:{type:'eligible'}}).then(rows=>{monthlyUsers.value=rows}).catch(()=>{monthlyUsers.value=[]})
   checkoutDialog.value?.showModal()
+}
+
+function quote() {
+  error.value = undefined
+  costQuote.value = null
+  const order = current.value
+  if (method.value === 'monthly' && order) {
+    void run(() => posAction<number>({type:'monthly_quote',id:order.id,revision:order.revision}),value=>{costQuote.value=value})
+  }
 }
 
 function complete() {
@@ -205,10 +221,11 @@ function complete() {
   }
   void run(async () => {
     const fresh = await commitNote(order)
+    if (method.value === 'monthly') return posAction<Invoice>({type:'monthly_checkout',id:fresh.id,revision:fresh.revision,userId:monthlyUser.value})
     return posAction<Invoice>({ type: 'checkout', id: fresh.id, revision: fresh.revision, method: method.value, receivedMinor: received })
   }, receipt => {
     checkoutDialog.value?.close()
-    void router.push({ path: '/invoices', query: { number: String(receipt.number) } })
+    void router.push(receipt.method === 'monthly' ? {path:'/monthly',query:{user:monthlyUser.value}} : { path: '/invoices', query: { number: String(receipt.number) } })
   })
 }
 
@@ -385,17 +402,22 @@ onMounted(load)
     <dialog ref="checkoutDialog" class="surface table-dialog" aria-labelledby="checkout-title">
       <form v-if="current" class="pos-form" @submit.prevent="complete">
         <h2 id="checkout-title" class="text-xl font-black">{{ t('checkout') }}</h2>
-        <OrderTotals :totals="current.totals" />
+        <OrderTotals v-if="method !== 'monthly'" :totals="current.totals" />
         <label class="grid gap-1 font-bold">{{ t('paymentMethod') }}
-          <select v-model="method" class="pos-input" :disabled="busy" @change="error = undefined"><option v-for="entry in methods" :key="entry" :value="entry">{{ t(entry) }}</option></select>
+          <select v-model="method" class="pos-input" :disabled="busy" @change="quote"><option v-for="entry in methods" :key="entry" :value="entry">{{ t(entry) }}</option><option v-if="monthlyUsers.length" value="monthly">{{ t('monthly') }}</option></select>
         </label>
+        <template v-if="method === 'monthly'">
+          <label>{{ t('monthlyAccounts') }} <select v-model="monthlyUser" class="pos-input" required><option disabled value="">{{ t('monthlyAccounts') }}</option>
+            <option v-for="user in monthlyUsers" :key="user.id" :value="user.id">{{ user.name }}</option></select></label>
+          <p v-if="costQuote != null">{{ t('monthlyCostTotal') }} · <bdi>{{ money(costQuote) }}</bdi></p>
+        </template>
         <label v-if="method === 'cash'" class="grid gap-1 font-bold">{{ t('cashReceived') }}
           <input v-model="cash" autofocus inputmode="decimal" class="pos-input" dir="ltr" :disabled="busy" @input="error = undefined" />
         </label>
         <p v-if="method === 'cash' && cashChange !== null" class="font-bold">{{ t('changeDue') }} <bdi>{{ money(cashChange) }}</bdi></p>
         <p v-if="error" role="alert" class="text-mk-red">{{ t(error) }}</p>
         <div class="pos-tools">
-          <button type="submit" class="ui-primary px-4" :disabled="busy">{{ t('confirmPayment') }}</button>
+          <button type="submit" class="ui-primary px-4" :disabled="busy || (method === 'monthly' && (costQuote === null || !monthlyUser))">{{ t(method === 'monthly' ? 'monthlyCharge' : 'confirmPayment') }}</button>
           <button type="button" class="ui-button px-4" :disabled="busy" @click="checkoutDialog?.close()">{{ t('dismiss') }}</button>
         </div>
       </form>

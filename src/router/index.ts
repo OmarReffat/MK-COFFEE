@@ -13,6 +13,8 @@ import InvoicesView from '../views/InvoicesView.vue'
 import ChangePasswordView from '../views/ChangePasswordView.vue'
 import ShopLedgerView from '../views/ShopLedgerView.vue'
 import ReportsView from '../views/ReportsView.vue'
+import ArchiveView from '../shop/ArchiveView.vue'
+import MonthlyView from '../shop/MonthlyView.vue'
 import TablesView from '../views/TablesView.vue'
 
 declare module 'vue-router' {
@@ -24,6 +26,7 @@ declare module 'vue-router' {
 }
 
 const workspaces = new Map([
+  ['/monthly', MonthlyView],
   ['/settings', AdministrationView], ['/tables', TablesView], ['/pos', PosView], ['/products', CatalogView],
   ['/purchases', ShopLedgerView], ['/expenses', ShopLedgerView], ['/reports', ReportsView],
   ['/orders', OrdersView], ['/invoices', InvoicesView], ['/inventory', InventoryView], ['/beans', CatalogView],
@@ -34,6 +37,7 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
     history,
     routes: [
       { path: home.path, component: HomeView, meta: { title: home.title } },
+      { path: '/catalog-archive', component: ArchiveView, meta: {title:'archiveTitle',permission:'cash.manage'} },
       { path: '/account/password', component: ChangePasswordView, meta: { title: 'changePassword' } },
       ...sections.map((section) => ({
         path: section.path,
