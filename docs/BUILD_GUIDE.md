@@ -65,3 +65,7 @@ The [foundation workflow](../.github/workflows/foundation.yml) runs frontend val
 - [Tailwind CSS browser requirements](https://tailwindcss.com/docs/compatibility)
 
 - [Android WebView window insets](https://developer.android.com/develop/ui/views/layout/webapps/understand-window-insets)
+
+### CI artifact retention and draft test downloads
+
+CI keeps temporary downloads for one day. Native verification uses run-scoped caches to transfer the signed APK and synthetic fixtures. For artifact-storage outages, the repository owner can prepare a draft release targeting the exact Phase 04 commit and dispatch Foundation checks with its tag under `draft_release_tag`. The delivery job uploads the installer, APKs, screenshots and SHA-256 checksums only after the build, native smoke and both restore jobs pass. The job requires that the release already be a draft for the tested commit.

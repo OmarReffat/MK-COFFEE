@@ -1,15 +1,15 @@
+use crate::profiles::Profiles;
 use mk_coffee_database::{
-    auth::{Auth, AuthError},
+    auth::AuthError,
     tables::{CafeTable, TableAction},
 };
-use std::sync::Arc;
 
 #[tauri::command]
 pub async fn table_action(
-    auth: tauri::State<'_, Arc<Auth>>,
+    auth: tauri::State<'_, Profiles>,
     request: TableAction,
 ) -> Result<Vec<CafeTable>, AuthError> {
-    let auth = auth.inner().clone();
+    let auth = auth.current()?;
     tauri::async_runtime::spawn_blocking(move || auth.table_action(request))
         .await
         .map_err(|_| AuthError::DatabaseUnavailable)?

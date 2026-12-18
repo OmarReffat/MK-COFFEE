@@ -37,6 +37,10 @@
 - Restrict diagnostics to stable codes and allowlisted metadata. Keep untrusted exception details and secret values out of UI state and logs.
 - Pin Rust and workflow actions to reviewed versions. Verify debug APK signatures in CI, keep debug signing keys disposable, and record native runtime and packaging results separately.
 - Follow the [MK COFFEE design system](docs/design/DESIGN_SYSTEM.md) for UI work. Inspect the approved reference images before implementing new screens, and keep their illustrative business values out of runtime.
-- Keep inventory manual. Do not introduce recipes, automatic ingredient consumption, or POS-driven stock deductions.
+- Use a single inventory ledger for direct products and supplies. Snapshot configured ingredient requirements on open order lines and apply them transactionally at checkout.
 - Keep table configuration and service changes in Rust transactions. Cashiers may view tables and change service status. Table configuration and deletion require the owner or manager grant, and deletion must preserve order history.
 - Seed default café tables only when creating a new database. Keep existing configurations and restored records intact. Derive occupancy from active POS orders once the order lifecycle is implemented.
+- Use Rust and integer minor units for authoritative sale calculations. Check order revisions, snapshot item prices and names, and complete payment, invoice creation, and table release atomically.
+- Keep checkout idempotent by order and keep completed invoices available for reprinting. Printing and export must never write another sale.
+- Keep each stock balance tied to one inventory ID when adding product links. Preserve archived references and audit balance changes.
+- Keep staff consumption at snapshotted cost separate from retail sales. Record settlements independently and count only cash settlements in the till.

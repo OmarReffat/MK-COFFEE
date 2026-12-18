@@ -435,7 +435,7 @@ mod restore_tests {
             prior.login("target", &target_password),
             Ok(Status::Authenticated { .. })
         ));
-        prior.lock().unwrap();
+        prior.logout().unwrap();
         std::fs::create_dir(target_dir.path().join("mkcoffee.before-restore.db")).unwrap();
         let preparation = target.prepare_backup(&mut backup.as_slice()).unwrap();
         assert_eq!(
@@ -446,7 +446,7 @@ mod restore_tests {
             prior.login("target", &target_password),
             Ok(Status::Authenticated { .. })
         ));
-        prior.lock().unwrap();
+        prior.logout().unwrap();
         std::fs::remove_dir(target_dir.path().join("mkcoffee.before-restore.db")).unwrap();
         let preparation = target.prepare_backup(&mut backup.as_slice()).unwrap();
         target.restore_prepared(preparation).unwrap();

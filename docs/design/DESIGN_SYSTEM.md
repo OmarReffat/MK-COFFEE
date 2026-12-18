@@ -10,7 +10,7 @@
 | [POS, tables and checkout](references/04-pos-tables-checkout.png) | Full-width selling workspace, status treatments and checkout hierarchy |
 | [Invoices and reports](references/05-invoices-reports.png) | Dense filters, tabular alignment, semantic badges and detail panels |
 
-The mockups describe composition and interaction hierarchy. Their amounts, tax percentages, notifications, delivery choices, and records are illustrative. Future work covers feature management, products with local images, manual inventory, suppliers and purchases, POS and tables, checkout and change, periodic invoice history, cash management, expenses and profits, reports and exports. Inventory stays manual. POS sales do not consume ingredients or deduct stock.
+The mockups describe composition and interaction hierarchy. Their amounts, tax percentages, notifications, delivery choices, and records are illustrative. Future work covers feature management, products with local images, manual inventory, suppliers and purchases, POS and tables, checkout and change, periodic invoice history, cash management, expenses and profits, reports and exports. Phase 04 uses the existing layout for the live dashboard, package purchases, and order-driven inventory consumption.
 
 ## Color
 

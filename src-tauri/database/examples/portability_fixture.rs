@@ -1,12 +1,16 @@
+use base64::{engine::general_purpose::STANDARD, Engine};
 use mk_coffee_database::{
     auth::{Auth, Status},
+    catalog::{CatalogAction, ImageEdit},
+    pos::{InvoiceAdminAction, Method, PosAction, PosResponse},
+    stock::{ProductType, StockAction, StockConfig, StockResponse},
     tables::TableAction,
     Database,
 };
 use std::{
     env,
     fs::{File, OpenOptions},
-    io,
+    io::{self, Cursor},
     path::PathBuf,
     sync::Arc,
     time::Instant,
@@ -15,6 +19,181 @@ use uuid::Uuid;
 
 const INVOICE_ID: &str = "00000000-0000-4000-8000-000000000001";
 const ITEM_ID: &str = "00000000-0000-4000-8000-000000000002";
+
+fn picture() -> String {
+    let mut bytes = Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(5, 5)
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .unwrap();
+    format!(
+        "data:image/png;base64,{}",
+        STANDARD.encode(bytes.into_inner())
+    )
+}
+
+fn seed_sales(auth: &Auth, table_id: String, name: &str, password: &str) {
+    let category = auth
+        .catalog_action(CatalogAction::SaveCategory {
+            id: None,
+            name: "Synthetic drinks".into(),
+            active: true,
+        })
+        .unwrap()
+        .categories
+        .remove(0);
+    let product = auth
+        .catalog_action(CatalogAction::SaveProduct {
+            id: None,
+            name: name.into(),
+            translated_name: None,
+            category_id: category.id.clone(),
+            price_minor: 5000,
+            cost_minor: Some(2500),
+            active: true,
+            image: ImageEdit::Replace { data: picture() },
+            stock: None,
+        })
+        .unwrap()
+        .products
+        .remove(0);
+    let paid_id = Uuid::new_v4().to_string();
+    let PosResponse::Order(Some(order)) = auth
+        .pos_action(PosAction::Line {
+            id: paid_id.clone(),
+            table_id: None,
+            revision: 0,
+            product_id: product.id.clone(),
+            quantity: 2,
+        })
+        .unwrap()
+    else {
+        panic!("takeaway order")
+    };
+    auth.pos_action(PosAction::Checkout {
+        id: paid_id,
+        revision: order.revision,
+        method: Method::Cash,
+        received_minor: Some(12000),
+    })
+    .unwrap();
+    let beans = auth
+        .catalog_action(CatalogAction::SaveProduct {
+            id: None,
+            name: "ZZ fixture beans".into(),
+            translated_name: None,
+            category_id: category.id,
+            price_minor: 80000,
+            cost_minor: Some(30000),
+            active: true,
+            image: ImageEdit::Replace { data: picture() },
+            stock: Some(StockConfig {
+                product_type: ProductType::Weight,
+                opening: 2000,
+                minimum: 250,
+                measure_label: String::new(),
+            }),
+        })
+        .unwrap()
+        .products
+        .into_iter()
+        .find(|p| p.name == "ZZ fixture beans")
+        .unwrap();
+    let reversed = Uuid::new_v4().to_string();
+    auth.pos_action(PosAction::Line {
+        id: reversed.clone(),
+        table_id: None,
+        revision: 0,
+        product_id: beans.id.clone(),
+        quantity: 125,
+    })
+    .unwrap();
+    auth.pos_action(PosAction::Checkout {
+        id: reversed,
+        revision: 1,
+        method: Method::Electronic,
+        received_minor: None,
+    })
+    .unwrap();
+    auth.invoice_admin(
+        InvoiceAdminAction::Reverse {
+            number: 2,
+            delete: false,
+            reason: "Synthetic cancellation".into(),
+            restore_stock: false,
+        },
+        Some(password),
+    )
+    .unwrap();
+    auth.invoice_admin(
+        InvoiceAdminAction::Reverse {
+            number: 2,
+            delete: true,
+            reason: "Synthetic deletion".into(),
+            restore_stock: true,
+        },
+        Some(password),
+    )
+    .unwrap();
+    let open = Uuid::new_v4().to_string();
+    auth.pos_action(PosAction::Line {
+        id: open.clone(),
+        table_id: Some(table_id.clone()),
+        revision: 0,
+        product_id: product.id,
+        quantity: 3,
+    })
+    .unwrap();
+    auth.pos_action(PosAction::Line {
+        id: open,
+        table_id: Some(table_id),
+        revision: 1,
+        product_id: beans.id,
+        quantity: 250,
+    })
+    .unwrap();
+}
+
+fn seed_shop(auth: &Auth) {
+    use serde_json::json;
+    let result=auth.shop_action(serde_json::from_value(json!({"type":"save_item","item":{
+        "id":null,"name":"Cross-platform tea bags","translated":"","unit":"tea_bag","categoryId":"ingredients",
+        "notes":"","opening":0,"minimum":10,"packageSize":100,"active":true}})).unwrap()).unwrap();
+    let item = result["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["name"] == "Cross-platform tea bags")
+        .unwrap();
+    auth.shop_action(serde_json::from_value(json!({"type":"finance","request":{
+        "type":"purchase","id":Uuid::new_v4().to_string(),"date":"2026-12-05","supplier":"Synthetic supplier",
+        "reference":"PORTABLE","method":"cash","notes":"","lines":[{
+            "itemId":item["id"],"quantity":3,"unit":"box","packageSize":100,"total":60000
+        }]}})).unwrap()).unwrap();
+}
+
+fn verify_shop(auth: &Auth) {
+    use serde_json::json;
+    let list = auth
+        .shop_action(serde_json::from_value(json!({"type":"inventory"})).unwrap())
+        .unwrap();
+    let item = list["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["name"] == "Cross-platform tea bags")
+        .unwrap();
+    assert_eq!(item["physical"], 300);
+    assert_eq!(item["averageCostMicro"], 200000000);
+    let ledger = auth
+        .shop_action(
+            serde_json::from_value(json!({"type":"finance","request":{
+        "type":"purchases","from":"2026-12-05","to":"2026-12-05","search":"PORTABLE"}}))
+            .unwrap(),
+        )
+        .unwrap();
+    assert_eq!(ledger["total"], 60000);
+    assert_eq!(ledger["rows"][0]["lines"][0]["quantity"], 300);
+}
 
 fn main() {
     let args: Vec<_> = env::args_os().skip(1).collect();
@@ -65,6 +244,8 @@ fn main() {
                 out_of_service: true,
             })
             .unwrap();
+            seed_sales(&auth, tables[0].id.clone(), &data, &credential);
+            seed_shop(&auth);
             let manifest = auth
                 .export_backup(|source| {
                     let mut destination = OpenOptions::new()
@@ -111,6 +292,57 @@ fn main() {
             assert_eq!(table.number, 9);
             assert_eq!(table.name, data);
             assert!(table.active && table.out_of_service);
+            assert_eq!(tables[0].order_total_minor, Some(35000));
+            assert_eq!(
+                auth.catalog_action(CatalogAction::Read).unwrap().products[0].image,
+                Some(picture())
+            );
+            let PosResponse::Invoice(invoice) =
+                auth.pos_action(PosAction::Invoice { number: 1 }).unwrap()
+            else {
+                panic!("restored invoice")
+            };
+            assert_eq!(invoice.lines[0].name, data);
+            assert_eq!(invoice.summary.total_minor, 10000);
+            assert_eq!(invoice.change_minor, Some(2000));
+            let PosResponse::Order(Some(open)) = auth
+                .pos_action(PosAction::View {
+                    table_id: Some(tables[0].id.clone()),
+                    order_id: None,
+                })
+                .unwrap()
+            else {
+                panic!("restored open table order")
+            };
+            let PosResponse::Invoice(second) = auth
+                .pos_action(PosAction::Checkout {
+                    id: open.id,
+                    revision: open.revision,
+                    method: Method::Card,
+                    received_minor: None,
+                })
+                .unwrap()
+            else {
+                panic!("next invoice")
+            };
+            assert_eq!(second.summary.number, 3);
+            let StockResponse::Balances(balances) = auth.stock_action(StockAction::Read).unwrap()
+            else {
+                panic!("inventory")
+            };
+            assert_eq!(
+                (
+                    balances[0].on_hand,
+                    balances[0].reserved,
+                    balances[0].available
+                ),
+                (1750, 0, 1750)
+            );
+            assert!(auth
+                .invoice_admin(InvoiceAdminAction::DeletedInvoice { number: 2 }, None)
+                .is_ok());
+            assert_eq!(auth.net_sales().unwrap(), 45000);
+            verify_shop(&auth);
             db.transaction(|tx| {
                 let expected = (data, 250000_i64, 2550_i64, 425_i64, "2026-12-05".to_owned(), "EGP".to_owned());
                 let actual = tx.query_row(

@@ -11,6 +11,8 @@ export interface CafeTable {
   outOfService: boolean
   createdAt: string
   updatedAt: string
+  orderTotalMinor: number | null
+  orderOpenedAt: string | null
 }
 
 export type TableAction =
@@ -21,6 +23,7 @@ export type TableAction =
   | { type: 'delete'; id: string }
 
 export function tableStatus(table: CafeTable): TableStatus {
+  if (table.orderOpenedAt) return 'occupied'
   return table.active && !table.outOfService ? 'available' : 'outOfService'
 }
 
@@ -29,6 +32,7 @@ export const tableErrorMessages = new Map<unknown, MessageKey>([
   ['invalid_table_number', 'tableNumberInvalid'], ['duplicate_table_number', 'tableNumberDuplicate'],
   ['invalid_table_name', 'tableNameInvalid'], ['duplicate_table_name', 'tableNameDuplicate'],
   ['unknown_table', 'tableMissing'], ['table_has_history', 'tableHasHistory'],
+  ['occupied_table', 'occupiedTable'],
   ['inactive_table', 'tableInactive'],
 ])
 

@@ -6,6 +6,7 @@ import { canAccess } from '../auth/permissions'
 import { t } from '../localization'
 import { home, sections } from '../router/sections'
 import AppearanceControls from './AppearanceControls.vue'
+import GlobalSearch from './GlobalSearch.vue'
 
 defineProps<{ displayName: string }>()
 const allowed = inject(canAccess, () => false)
@@ -79,6 +80,7 @@ watch(() => route.path, focusContent, { flush: 'post' })
         </RouterLink>
         <span class="hidden truncate font-bold text-mk-muted md:block">{{ t('workspace') }} <span aria-hidden="true">/</span> {{ t(route.meta.title ?? 'home') }}</span>
         <div class="flex min-w-0 items-center gap-2">
+          <GlobalSearch />
           <AppearanceControls />
           <details ref="profile" class="profile relative min-w-0" @keydown.esc.stop="closeProfile">
             <summary class="ui-button min-w-11 gap-2 px-2" :aria-label="t('profile')" :title="displayName">

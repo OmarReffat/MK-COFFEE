@@ -1,12 +1,9 @@
 use mk_coffee_database::{
-    auth::{Auth, AuthError, BackupFailure, BackupHistory, BackupOperation},
+    auth::{AuthError, BackupFailure, BackupHistory, BackupOperation},
     backup::{BackupError, Manifest, PreparedBackup},
 };
 use serde::{Deserialize, Serialize};
-use std::{
-    io,
-    sync::{Arc, Mutex},
-};
+use std::{io, sync::Mutex};
 use tauri::Manager;
 use tauri_plugin_dialog::{DialogExt, FilePath};
 use tauri_plugin_fs::{FsExt, OpenOptions};
@@ -52,7 +49,7 @@ pub async fn backup_action(
 }
 
 fn execute(app: &tauri::AppHandle, request: Request) -> Result<Response, BackupFailure> {
-    let auth = app.state::<Arc<Auth>>();
+    let auth = app.state::<crate::profiles::Profiles>().documents()?;
     let selection = app.state::<Selection>();
     match request {
         Request::Create => {
@@ -66,7 +63,8 @@ fn execute(app: &tauri::AppHandle, request: Request) -> Result<Response, BackupF
             else {
                 return Ok(Response::Cancelled);
             };
-            let manifest = auth.export_backup(|contents| publish(app, contents, destination))?;
+            let manifest =
+                auth.export_backup(|contents| publish(app, contents, destination, "mkb"))?;
             Ok(Response::Created { manifest })
         }
         Request::Inspect => {
@@ -123,17 +121,18 @@ fn execute(app: &tauri::AppHandle, request: Request) -> Result<Response, BackupF
     }
 }
 
-fn publish(
+pub(crate) fn publish(
     app: &tauri::AppHandle,
-    source: &mut std::fs::File,
+    source: &mut impl io::Read,
     destination: FilePath,
+    extension: &str,
 ) -> io::Result<()> {
     match destination {
         FilePath::Path(path) => {
-            if path.extension().and_then(|ext| ext.to_str()) != Some("mkb") {
+            if path.extension().and_then(|ext| ext.to_str()) != Some(extension) {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    "Expected .mkb destination",
+                    "Unexpected destination type",
                 ));
             }
             let directory = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
