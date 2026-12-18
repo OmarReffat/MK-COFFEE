@@ -27,7 +27,7 @@ const totals = computed(() => {
   return counts
 })
 const filter = ref<TableStatus | 'total'>('total')
-const visibleTables = computed(() => tableStore.rows.filter(table => filter.value === 'total' || tableStatus(table) === filter.value))
+const visibleTables = computed(() => tableStore.rows.filter(table => route.query.record ? table.id === route.query.record : filter.value === 'total' || tableStatus(table) === filter.value))
 const error = ref<MessageKey>()
 const dialogError = ref<MessageKey>()
 const dialog = ref<HTMLDialogElement | null>(null)
@@ -169,6 +169,7 @@ onUnmounted(() => {
         </button>
       </div>
 
+      <RouterLink v-if="route.query.record" to="/tables" class="ui-button w-fit px-3">{{ t('totalTables') }}</RouterLink>
       <ul v-if="visibleTables.length" class="table-grid">
         <li v-for="table in visibleTables" :key="table.id" class="min-w-0">
           <TableCard :table="table" :sell="allowed('pos.sell')" :actionable="table.active || canConfigure" :disabled="tableStore.busy" @manage="open($event, table)" />

@@ -83,6 +83,8 @@ try {
                 averageCostMicro: 25000000, enabled: true, optionalExtra: false,
               }] }
               if (request.type === 'inventory') return stock
+              if (request.type === 'search') return request.query === '1'
+                ? [{kind:'invoices',id:'1',name:'#1',date:null}] : []
               if (request.type === 'movements') return [
                 {kind:'opening',quantity:2000,previous:0,resulting:2000,actor:user.displayName,reason:'رصيد افتتاحي',recordedAt:issuedAt,cost:null},
               ]
@@ -454,6 +456,12 @@ try {
     await page.getByRole('button', {name: 'Dark mode'}).click()
     await main.getByRole('heading', {name: 'Estimated net profit'}).waitFor()
     await posScreenshot('dashboard-en-espresso')
+    await page.getByRole('button', {name:'Search the app',exact:true}).click()
+    const globalSearch = page.getByRole('dialog', {name:'Search the app'})
+    await globalSearch.getByRole('searchbox').fill('١')
+    await globalSearch.getByRole('button', {name:'Search the app',exact:true}).click()
+    await globalSearch.getByRole('link', {name:/#1/}).click()
+    await page.waitForURL('**/#/invoices?number=1')
     await page.goto(origin + '/#/purchases')
     await main.getByRole('button', {name:'Add purchase'}).click()
     await page.getByRole('dialog', {name:'Add purchase'}).getByRole('combobox', {name:'Inventory item'}).waitFor()

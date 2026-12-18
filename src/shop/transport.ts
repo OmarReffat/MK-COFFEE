@@ -3,7 +3,7 @@ import { locale } from '../localization'
 import type { Method } from '../pos/transport'
 
 export type Category = { id: string; name: string; translated: string | null; active: boolean }
-export type Item = { id: string; name: string; translated: string | null; unit: BaseUnit; categoryId: string | null; notes: string; physical: number; reserved: number; available: number; minimum: number; active: boolean; enabled: boolean; optionalExtra: boolean; productId: string | null; packageSize: number; averageCostMicro: number | null }
+export type Item = { id: string; name: string; translated: string | null; unit: BaseUnit; categoryId: string | null; notes: string; physical: number; reserved: number; available: number; minimum: number; active: boolean; enabled: boolean; optionalExtra: boolean; extraPriceMinor: number; productId: string | null; packageSize: number; averageCostMicro: number | null }
 export const units = ['each', 'bottle', 'can', 'sachet', 'tea_bag', 'g', 'ml'] as const
 export type BaseUnit = typeof units[number]
 export const purchaseUnits = ['each', 'pack', 'box', 'carton', 'kg', 'g', 'l', 'ml'] as const

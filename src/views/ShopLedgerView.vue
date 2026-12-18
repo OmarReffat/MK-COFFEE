@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onMounted, ref } from 'vue'
+import { computed, inject, nextTick, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { canAccess } from '../auth/permissions'
 import { t } from '../localization'
@@ -23,10 +23,11 @@ const stock = ref<Inventory>()
 const dialog = ref<HTMLDialogElement>()
 const confirm = ref<HTMLDialogElement>()
 const selected = ref<LedgerRow>()
+const locatedRecord = ref<HTMLElement[]>()
 const replacement = ref<LedgerRow>()
 const correctionReason = ref('')
 const cancelReason = ref('')
-const from = ref(businessDate())
+const from = ref(typeof route.query.date === 'string' ? route.query.date : businessDate())
 const to = ref(from.value)
 const search = ref('')
 const filterCategory = ref('')
@@ -115,6 +116,10 @@ function download() {
 }
 onMounted(async () => {
   await load()
+  if (route.query.record) {
+    await nextTick()
+    locatedRecord.value?.[0]?.scrollIntoView({ block: 'nearest' })
+  }
   if (manageable.value && route.query.new === '1') await open()
   if (manageable.value && typeof route.query.item === 'string') await open(route.query.item)
 })
@@ -139,7 +144,7 @@ onMounted(async () => {
     <p v-if="error" role="alert" class="text-mk-red">{{ t(error) }}</p>
     <p v-if="ledger" class="surface p-3 font-bold">{{ t('shopTotal') }} · <bdi>{{ money(ledger.total) }}</bdi></p>
     <p v-if="ledger && !ledger.rows.length" class="surface p-3">{{ t('noRecords') }}</p>
-    <details v-for="row in ledger?.rows" :key="row.id" class="surface pos-form">
+    <details v-for="row in ledger?.rows" :key="row.id" :ref="route.query.record === row.id ? 'locatedRecord' : undefined" :open="route.query.record === row.id || undefined" class="surface pos-form">
       <summary class="flex gap-3 flex-wrap cursor-pointer min-h-11 items-center">
         <strong>{{ purchase ? row.supplier || t('purchase') : row.description }}</strong><time>{{ row.date }}</time>
         <bdi>{{ money(row.amount) }}</bdi><span v-if="row.cancelledAt" class="text-mk-red">{{ t('cancelledShop') }}</span>

@@ -5,7 +5,7 @@ import { useRoute } from 'vue-router'
 import { canAccess } from '../auth/permissions'
 import { t } from '../localization'
 import type { MessageKey } from '../localization'
-import { money, timestamp } from '../pos/transport'
+import { minorInput, money, parseMinor, timestamp } from '../pos/transport'
 import { useRequest } from '../pos/useRequest'
 import ArchiveButton from '../shop/ArchiveButton.vue'
 import CategoryEditor from '../shop/CategoryEditor.vue'
@@ -25,6 +25,8 @@ const moves = ref<Movement[]>()
 const editor = ref<HTMLDialogElement>()
 const adjustment = ref<HTMLDialogElement>()
 const edit = ref(blank())
+const extraEligible = computed(() => !(['g', 'ml'] as string[]).includes(edit.value.unit))
+const visibleKinds = computed(() => adjustmentKinds.filter(option => option !== 'waste' || allowed('cash.manage')))
 const amount = ref(0)
 const kind = ref<typeof adjustmentKinds[number]>('addition')
 const reason = ref('')
@@ -32,7 +34,7 @@ let operation = ''
 
 function blank() {
   return { id: null as string | null, name: '', translated: '', unit: 'each' as Item['unit'], categoryId: '',
-    notes: '', opening: 0, minimum: 0, packageSize: 1, active: true, optionalExtra: false }
+    notes: '', opening: 0, minimum: 0, packageSize: 1, active: true, optionalExtra: false, extraPrice: '0.00' }
 }
 
 const items = computed(() => data.value?.items.filter(item => (!low.value || (item.active && item.available <= item.minimum))
@@ -55,16 +57,20 @@ async function load() {
 }
 function editItem(item?: Item) {
   edit.value = item ? { id: item.id, name: item.name, translated: item.translated ?? '', unit: item.unit, categoryId: item.categoryId ?? '',
-    notes: item.notes, opening: 0, minimum: item.minimum, packageSize: item.packageSize, active: item.enabled, optionalExtra: item.optionalExtra } : blank()
+    notes: item.notes, opening: 0, minimum: item.minimum, packageSize: item.packageSize, active: item.enabled, optionalExtra: item.optionalExtra, extraPrice: minorInput(item.extraPriceMinor ?? 0) } : blank()
   error.value = undefined
   editor.value?.showModal()
 }
 function saveItem() {
-  void run(() => shop<Inventory>({type: 'save_item', item: edit.value}), value => { data.value = value; editor.value?.close() })
+  const { extraPrice, ...item } = edit.value
+  const optionalExtra = item.optionalExtra && extraEligible.value
+  const extraPriceMinor = optionalExtra ? parseMinor(extraPrice) : 0
+  if (extraPriceMinor === null) { error.value = 'invalidStock'; return }
+  void run(() => shop<Inventory>({type: 'save_item', item: {...item, optionalExtra, extraPriceMinor}}), value => { data.value = value; editor.value?.close() })
 }
-function adjust() {
+function adjust(type: typeof adjustmentKinds[number] = 'addition') {
   amount.value = 0
-  kind.value = 'addition'
+  kind.value = type
   reason.value = ''
   operation = crypto.randomUUID()
   error.value = undefined
@@ -133,7 +139,8 @@ onMounted(load)
       <div class="pos-heading">
         <h2 class="text-xl font-black">{{ displayName(selected) }} · {{ t('stockMovements') }}</h2>
         <div class="pos-tools">
-          <button v-if="allowed('inventory.adjust')" type="button" class="ui-primary px-4" :disabled="busy" @click="adjust">{{ t('stockManage') }}</button>
+          <button v-if="allowed('inventory.adjust')" type="button" class="ui-primary px-4" :disabled="busy" @click="adjust()">{{ t('stockManage') }}</button>
+          <button v-if="allowed('cash.manage') && selected.available > 0" type="button" class="ui-button px-4" :disabled="busy" @click="adjust('waste')">{{ t('recordWaste') }}</button>
           <RouterLink v-if="allowed('purchases.manage')" :to="{ path: '/purchases', query: { item: selected.id } }" class="ui-button px-3">{{ t('newPurchase') }}</RouterLink>
         </div>
       </div>
@@ -165,7 +172,8 @@ onMounted(load)
           <label>{{ t('packageSize') }}<input v-model.number="edit.packageSize" type="number" min="1" required class="pos-input" /></label>
         </div>
         <label>{{ t('notesShop') }}<textarea v-model="edit.notes" maxlength="500" class="pos-input" /></label>
-        <label><input v-model="edit.optionalExtra" type="checkbox" /> {{ t('optionalExtra') }}</label>
+        <label v-if="extraEligible"><input v-model="edit.optionalExtra" type="checkbox" /> {{ t('optionalExtra') }}</label>
+        <label v-if="extraEligible && edit.optionalExtra">{{ t('extraUnitPrice') }}<input v-model="edit.extraPrice" inputmode="decimal" required class="pos-input" /></label>
         <label><input v-model="edit.active" type="checkbox" /> {{ t('active') }}</label>
         <p v-if="error" role="alert">{{ t(error) }}</p>
         <div class="pos-tools"><button class="ui-primary px-4" :disabled="busy">{{ t('save') }}</button><button type="button" class="ui-button px-4" @click="editor?.close()">{{ t('dismiss') }}</button></div>
@@ -174,9 +182,9 @@ onMounted(load)
     <dialog ref="adjustment" class="surface table-dialog" :aria-label="t('stockManage')">
       <form class="pos-form" @submit.prevent="saveAdjustment">
         <label>{{ t('movementKind') }}<select v-model="kind" class="pos-input">
-          <option v-for="option in adjustmentKinds" :key="option" :value="option">{{ t(option) }}</option>
+          <option v-for="option in visibleKinds" :key="option" :value="option">{{ t(option) }}</option>
         </select></label>
-        <label>{{ t('quantity') }}<input v-model.number="amount" type="number" min="0" required class="pos-input" /></label>
+        <label>{{ t('quantity') }}<input v-model.number="amount" type="number" :min="kind === 'count' ? 0 : 1" :max="kind === 'waste' ? selected?.available : undefined" required class="pos-input" /></label>
         <label>{{ t('stockReason') }}<input v-model="reason" required maxlength="300" class="pos-input" /></label>
         <p v-if="error" role="alert">{{ t(error) }}</p>
         <div class="pos-tools"><button class="ui-primary px-4" :disabled="busy">{{ t('save') }}</button><button type="button" class="ui-button px-4" @click="adjustment?.close()">{{ t('dismiss') }}</button></div>

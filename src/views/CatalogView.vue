@@ -35,6 +35,7 @@ const search = ref('')
 const categoryFilter = ref('')
 const filtered = computed(() => data.value?.products.filter(product =>
   (!beans.value || product.productType === 'weight') &&
+  (!route.query.record || route.query.record === product.id) &&
   (!categoryFilter.value || product.categoryId === categoryFilter.value) &&
   [product.name, product.translatedName].some(name => name?.toLowerCase().includes(search.value.trim().toLowerCase())),
 ) ?? [])
@@ -183,6 +184,7 @@ onMounted(load)
         <option value="">{{ t('allCategories') }}</option><option v-for="entry in data.categories" :key="entry.id" :value="entry.id">{{ entry.name }}</option>
       </select></label>
     </div>
+    <RouterLink v-if="route.query.record" :to="route.path" class="ui-button w-fit px-3">{{ t('clearRecordFilter') }}</RouterLink>
     <div v-if="filtered.length" class="pos-products catalog-products">
       <article v-for="product in filtered" :key="product.id" class="surface catalog-card">
         <div class="pos-product-media">

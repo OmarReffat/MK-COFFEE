@@ -24,7 +24,7 @@ export type Totals = { subtotalMinor: number; discountMinor: number; totalMinor:
 export type Line = { productId: string | null; name: string; translatedName: string | null; quantity: number; unitPriceMinor: number; totalMinor: number; measure?: 'unit' | 'gram' }
 export type DiscountKind = 'none' | 'fixed' | 'percent'
 export type Method = 'cash' | 'card' | 'electronic'
-export type OrderExtra = { id: string; name: string; unit: import('../shop/transport').BaseUnit; quantity: number }
+export type OrderExtra = { id: string; name: string; unit: import('../shop/transport').BaseUnit; quantity: number; unitPriceMinor: number }
 export type Order = {
   id: string; tableId: string | null; tableName: string | null; tableNumber: number | null
   openedAt: string; note: string; revision: number; discountKind: DiscountKind; discountValue: number
@@ -60,7 +60,7 @@ const messages = new Map<unknown, MessageKey>([
   ['locked', 'locked'], ['forbidden', 'forbidden'], ['invalid_catalog', 'invalidCatalog'], ['catalog_in_use', 'catalogInUse'],
   ['invalid_image', 'invalidImage'], ['product_unavailable', 'productUnavailable'], ['occupied_table', 'occupiedTable'],
   ['inactive_table', 'tableInactive'], ['order_missing', 'orderMissing'], ['order_closed', 'orderClosed'],
-  ['stale_order', 'staleOrder'], ['empty_order', 'emptyOrder'], ['invalid_quantity', 'invalidQuantity'],
+  ['stale_order', 'staleOrder'], ['empty_order', 'emptyOrder'], ['invalid_quantity', 'invalidQuantity'], ['extra_limit', 'extraLimit'],
   ['invalid_discount', 'invalidDiscount'], ['invalid_payment', 'invalidPayment'], ['insufficient_cash', 'insufficientCash'],
   ['invalid_reason', 'invalidReason'], ['invalid_filter', 'invalidFilter'], ['total_limit', 'totalLimit'],
   ['print_unavailable', 'printUnavailable'],

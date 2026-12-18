@@ -37,6 +37,9 @@ const fulfillmentDialog = ref<HTMLDialogElement>()
 const extras = ref<OrderExtra[]>([])
 const extraId = ref('')
 const extraQuantity = ref(1)
+const extrasCount = computed(() => current.value?.extras?.reduce((sum, extra) => sum + extra.quantity, 0) ?? 0)
+const editingQuantity = computed(() => current.value?.extras?.find(extra => extra.id === extraId.value)?.quantity ?? 0)
+const extraMaximum = computed(() => Math.max(0, 10 - extrasCount.value + editingQuantity.value))
 const tableOptions = ref<CafeTable[]>([])
 const nextTable = ref('')
 const shortage = ref<string | null>(null)
@@ -151,6 +154,7 @@ function editExtras() {
 function changeExtra(itemId: string, quantity: number) {
   const order = current.value
   if (!order) return
+  if (quantity > 0 && quantity > extraMaximum.value) { error.value = 'extraLimit'; return }
   void run(() => posAction<Order>({ type: 'extra', id: order.id, revision: order.revision, itemId, quantity }),
     value => { current.value = value; extraDialog.value?.close() })
 }
@@ -332,12 +336,12 @@ onMounted(load)
           <label class="grid gap-1 text-sm font-bold">{{ t('orderNote') }}<input v-model="note" class="pos-input" maxlength="300" :disabled="busy" /></label>
           <ul v-if="current.extras?.length" class="shop-stat-list">
             <li v-for="extra in current.extras" :key="extra.id" class="pos-tools">
-              {{ extra.name }} · {{ extra.quantity }} {{ t(extra.unit) }}
+              {{ extra.name }} · {{ extra.quantity }} {{ t(extra.unit) }} · {{ money((extra.unitPriceMinor ?? 0) * extra.quantity) }}
               <button type="button" class="ui-button px-3" :disabled="busy" @click="changeExtra(extra.id, 0)">{{ t('removeItem') }}</button>
             </li>
           </ul>
           <div class="pos-tools">
-            <button v-if="current.lines.length" type="button" class="ui-button px-3" :disabled="busy" @click="editExtras">{{ t('extrasShop') }}</button>
+            <button v-if="current.lines.length" type="button" class="ui-button px-3" :disabled="busy" @click="editExtras">{{ t('extrasShop') }} · {{ extrasCount }}/10</button>
             <button v-if="allowed('tables.manage')" type="button" class="ui-button px-3" :disabled="busy" @click="editFulfillment">{{ t('changeFulfillment') }}</button>
           </div>
           <OrderTotals :totals="current.totals" />
@@ -359,11 +363,12 @@ onMounted(load)
         <label v-else>{{ t('stockItem') }}<select v-model="extraId" required class="pos-input"
           @change="extraQuantity = current?.extras?.find(extra => extra.id === extraId)?.quantity ?? 1">
           <option value="" disabled>{{ t('stockItem') }}</option>
-          <option v-for="item in extras" :key="item.id" :value="item.id">{{ item.name }} · {{ t(item.unit) }}</option>
+          <option v-for="item in extras" :key="item.id" :value="item.id">{{ item.name }} · {{ t(item.unit) }} · {{ money(item.unitPriceMinor ?? 0) }}</option>
         </select></label>
-        <label v-if="extras.length">{{ t('quantity') }}<input v-model.number="extraQuantity" required type="number" min="1" max="10000" class="pos-input" /></label>
+        <label v-if="extras.length">{{ t('quantity') }}<input v-model.number="extraQuantity" required type="number" min="1" :max="extraMaximum" class="pos-input" /></label>
+        <p>{{ t('extraLimit') }}</p>
         <p v-if="error" role="alert">{{ t(error) }}</p>
-        <div class="pos-tools"><button v-if="extras.length" class="ui-primary px-3" :disabled="busy">{{ t('save') }}</button>
+        <div class="pos-tools"><button v-if="extras.length" class="ui-primary px-3" :disabled="busy || !extraId || extraMaximum === 0">{{ t('save') }}</button>
           <button type="button" class="ui-button px-3" @click="extraDialog?.close()">{{ t('dismiss') }}</button></div>
       </form>
     </dialog>

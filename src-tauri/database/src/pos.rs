@@ -6,6 +6,7 @@ use rusqlite::{params, OptionalExtension, Row, Transaction};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+const EXTRA_LIMIT: i64 = 10;
 pub(crate) const MAX_MINOR: i64 = 9_000_000_000_000;
 use crate::shop;
 use crate::stock::{self, UNIT};
@@ -156,6 +157,7 @@ pub struct Extra {
     name: String,
     unit: String,
     quantity: i64,
+    unit_price_minor: i64,
 }
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -214,11 +216,18 @@ pub enum PosResponse {
     MonthlyQuote(i64),
 }
 
-fn totals(lines: &[Line], kind: &str, value: i64) -> Result<Totals, AuthError> {
+fn totals(lines: &[Line], extras: &[Extra], kind: &str, value: i64) -> Result<Totals, AuthError> {
     let subtotal = lines.iter().try_fold(0_i64, |sum, line| {
         sum.checked_add(line.total_minor)
             .filter(|n| *n <= MAX_MINOR)
             .ok_or(AuthError::TotalLimit)
+    })?;
+    let subtotal = extras.iter().try_fold(subtotal, |sum, extra| {
+        line_amount(extra.quantity, extra.unit_price_minor, "unit").and_then(|amount| {
+            sum.checked_add(amount)
+                .filter(|n| *n <= MAX_MINOR)
+                .ok_or(AuthError::TotalLimit)
+        })
     })?;
     let discount = match kind {
         "none" if value == 0 => 0,
@@ -282,12 +291,17 @@ fn order(tx: &Transaction<'_>, id: &str) -> crate::Result<Result<Order, AuthErro
             measure,
         });
     }
-    let mut extras = tx.prepare("SELECT e.item_id,s.name,u.symbol,e.quantity FROM order_extras e
+    let mut extras = tx.prepare("SELECT e.item_id,s.name,u.symbol,e.quantity,e.unit_price_minor FROM order_extras e
         JOIN inventory_items s ON s.id=e.item_id JOIN units u ON u.id=s.unit_id WHERE e.order_id=?1 ORDER BY s.name")?;
     record.extras = extras
         .query_map([id], extra_row)?
         .collect::<rusqlite::Result<_>>()?;
-    match totals(&record.lines, &record.discount_kind, record.discount_value) {
+    match totals(
+        &record.lines,
+        &record.extras,
+        &record.discount_kind,
+        record.discount_value,
+    ) {
         Ok(totals) => {
             record.totals = totals;
             Ok(Ok(record))
@@ -302,6 +316,7 @@ fn extra_row(row: &Row<'_>) -> rusqlite::Result<Extra> {
         name: row.get(1)?,
         unit: row.get(2)?,
         quantity: row.get(3)?,
+        unit_price_minor: row.get(4)?,
     })
 }
 
@@ -581,7 +596,8 @@ fn monthly_cost(
 
 fn monthly_total(tx: &Transaction<'_>, id: &str) -> crate::Result<Option<i64>> {
     let mut stmt = tx.prepare(
-        "SELECT id,pos_unit_cost,quantity_microunits/1000000 FROM order_items WHERE order_id=?1",
+        "SELECT id,pos_unit_cost,quantity_microunits/1000000 FROM order_items WHERE order_id=?1
+        UNION ALL SELECT 'extra:'||order_id||':'||item_id,NULL,quantity FROM order_extras WHERE order_id=?1",
     )?;
     let mut rows = stmt.query([id])?;
     let mut total = 0_i64;
@@ -646,6 +662,14 @@ fn checkout(
     };
     if current.lines.is_empty() {
         return Ok(Err(AuthError::EmptyOrder));
+    }
+    if current.extras.iter().map(|item| item.quantity).sum::<i64>() > EXTRA_LIMIT
+        || current
+            .extras
+            .iter()
+            .any(|item| matches!(item.unit.as_str(), "g" | "ml"))
+    {
+        return Ok(Err(AuthError::ExtraLimit));
     }
     if shop::shortage(tx, id)?.is_some() {
         return Ok(Err(AuthError::InsufficientStock));
@@ -712,6 +736,15 @@ fn checkout(
          JOIN products p ON p.id=v.product_id LEFT JOIN product_categories c ON c.id=p.category_id WHERE i.order_id=?1 ORDER BY i.rowid")?;
     let mut rows = source.query([id])?;
     let mut cumulative = 0_i64;
+    let discount = |subtotal| -> i64 {
+        if current.totals.subtotal_minor == 0 {
+            return 0;
+        }
+        let divisor = i128::from(current.totals.subtotal_minor);
+        ((i128::from(subtotal) * i128::from(current.totals.discount_minor) + divisor / 2) / divisor)
+            as i64
+    };
+
     while let Some(r) = rows.next()? {
         let quantity = r.get::<_, i64>(3)?;
         let mut price = r.get::<_, i64>(4)?;
@@ -747,14 +780,6 @@ fn checkout(
                 weighed: measure == "gram",
             },
         )?;
-        let discount = |subtotal| -> i64 {
-            if current.totals.subtotal_minor == 0 {
-                return 0;
-            }
-            let divisor = i128::from(current.totals.subtotal_minor);
-            ((i128::from(subtotal) * i128::from(current.totals.discount_minor) + divisor / 2)
-                / divisor) as i64
-        };
         let prior = discount(cumulative);
         cumulative += total;
         let net = if monthly_user.is_some() {
@@ -764,6 +789,52 @@ fn checkout(
         };
         tx.execute("UPDATE invoice_items SET checkout_cost_minor=?2,category_snapshot=?3,checkout_net_minor=?4 WHERE id=?1",
             params![line_id,if monthly_user.is_some(){Some(total)}else{cost},r.get::<_,Option<String>>(8)?,net])?;
+    }
+    for extra in current.extras {
+        let stock_line = format!("extra:{id}:{}", extra.id);
+        let line_id = Uuid::new_v4().to_string();
+        let total = if monthly_user.is_some() {
+            let Some(cost) = monthly_cost(tx, &stock_line, None, extra.quantity)? else {
+                return Ok(Err(AuthError::MissingCost));
+            };
+            cost
+        } else {
+            line_amount(extra.quantity, extra.unit_price_minor, "unit")
+                .map_err(|_| crate::DatabaseError::IntegrityFailure)?
+        };
+        let price = if monthly_user.is_some() {
+            (total + extra.quantity / 2) / extra.quantity
+        } else {
+            extra.unit_price_minor
+        };
+        let prior = discount(cumulative);
+        cumulative += total;
+        let net = if monthly_user.is_some() {
+            total
+        } else {
+            total - (discount(cumulative) - prior)
+        };
+        tx.execute("INSERT INTO invoice_items(id,invoice_id,name_snapshot,unit_snapshot,quantity_microunits,
+            unit_price_minor,total_minor,checkout_net_minor,category_snapshot)
+            VALUES(?1,?2,?3,?4,?5,?6,?7,?8,(SELECT c.name FROM inventory_items s
+                LEFT JOIN inventory_categories c ON c.id=s.category_id WHERE s.id=?9))",
+            params![line_id,invoice_id,extra.name,extra.unit,extra.quantity * UNIT,price,total,net,extra.id])?;
+        let cost = shop::consume(
+            tx,
+            shop::Consumption {
+                actor,
+                order: id,
+                invoice_line: &line_id,
+                order_line: &stock_line,
+                fallback: None,
+                amount: extra.quantity,
+                weighed: false,
+            },
+        )?;
+        tx.execute(
+            "UPDATE invoice_items SET checkout_cost_minor=?2 WHERE id=?1",
+            params![line_id, cost],
+        )?;
     }
     tx.execute(
         "UPDATE orders SET status='completed',revision=revision+1 WHERE id=?1",
@@ -883,8 +954,8 @@ fn execute(
             line_changed(tx, &id)
         }
         PosAction::ExtraOptions => {
-            let mut stmt=tx.prepare("SELECT s.id,s.name,u.symbol,0 FROM inventory_items s JOIN units u ON u.id=s.unit_id
-                WHERE s.active=1 AND s.deleted_at IS NULL AND s.optional_extra=1 AND NOT EXISTS(SELECT 1 FROM product_stock_links l WHERE l.item_id=s.id) ORDER BY s.name")?;
+            let mut stmt=tx.prepare("SELECT s.id,s.name,u.symbol,0,s.extra_price_minor FROM inventory_items s JOIN units u ON u.id=s.unit_id
+                WHERE s.active=1 AND s.deleted_at IS NULL AND s.optional_extra=1 AND u.symbol IN ('each','bottle','can','sachet','tea_bag') ORDER BY s.name")?;
             let rows = stmt
                 .query_map([], extra_row)?
                 .collect::<rusqlite::Result<_>>()?;
@@ -900,13 +971,22 @@ fn execute(
                 Ok(order) => order,
                 Err(error) => return Ok(Err(error)),
             };
-            if current.lines.is_empty() || !(0..=10000).contains(&quantity) {
+            if current.lines.is_empty() || quantity < 0 {
                 return Ok(Err(AuthError::InvalidQuantity));
+            }
+            let other_units = current
+                .extras
+                .iter()
+                .filter(|extra| extra.id != item_id)
+                .map(|extra| extra.quantity)
+                .sum::<i64>();
+            if quantity > 0 && quantity > EXTRA_LIMIT - other_units {
+                return Ok(Err(AuthError::ExtraLimit));
             }
             if quantity==0 {
                 tx.execute("DELETE FROM order_extras WHERE order_id=?1 AND item_id=?2",params![id,item_id])?;
-            } else if tx.execute("INSERT INTO order_extras(order_id,item_id,quantity) SELECT ?1,id,?3 FROM inventory_items
-                WHERE id=?2 AND active=1 AND deleted_at IS NULL AND optional_extra=1 AND NOT EXISTS(SELECT 1 FROM product_stock_links l WHERE l.item_id=inventory_items.id)
+            } else if tx.execute("INSERT INTO order_extras(order_id,item_id,quantity,unit_price_minor) SELECT ?1,id,?3,extra_price_minor FROM inventory_items
+                WHERE id=?2 AND active=1 AND deleted_at IS NULL AND optional_extra=1 AND unit_id IN (SELECT id FROM units WHERE symbol IN ('each','bottle','can','sachet','tea_bag'))
                 ON CONFLICT(order_id,item_id) DO UPDATE SET quantity=excluded.quantity",params![id,item_id,quantity])?!=1 {
                 return Ok(Err(AuthError::InvalidStock));
             }

@@ -143,3 +143,13 @@ Generated two schema 11 production-profile starter backups from the supplied caf
 The product editor can create dedicated stock or use an existing inventory item's balance. Schema 12 preserves existing direct links and adds shared links and catalog archival. The Owner can inspect dependencies, archive records with history, restore them, and reconcile duplicate stock using an explicitly counted balance. Schema 13 adds authorized staff consumption at snapshotted cost and separately recorded settlements. Monthly consumption is excluded from retail sales, and only cash settlements increase the till.
 
 Native package and restore results are tracked by the Phase 04.1 delivery workflow. Monthly statements support CSV export and use the native receipt printing path after checking statement access. Physical printer and Android print service behavior must be verified separately.
+
+## Inventory waste, invoice extras, and app search
+
+Owners can record waste from the inventory movement view with a quantity and mandatory reason. The native ledger records the actor, amount, and estimated loss when cost is known. Waste cannot reduce inventory below existing reservations.
+
+Schema 14 adds an editable unit selling price for enabled POS extras. A single invoice can include up to ten extra units across all selected items. The checkout saves a separate receipt line per extra and uses the same stock ledger as regular items. Existing extra prices start at zero. Previously saved open orders with weight or volume extras or more than ten units require adjustment before checkout.
+
+The authenticated header searches authorized catalog, inventory, table, open order, ordinary invoice, purchase, and expense records and links to their pages. Search runs locally and excludes deleted invoices and monthly account invoices.
+
+Local verification covers the ten-unit limit, invoice prices and totals, reservation and reversal idempotency, Owner-only waste with protected reservations, and opening a matching invoice from an Arabic-digit search. Windows and Android packaging and runtime checks run through the existing Foundation workflow.

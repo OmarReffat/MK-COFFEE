@@ -12,6 +12,7 @@ use uuid::Uuid;
 mod archive;
 mod finance;
 pub(crate) mod monthly;
+mod search;
 pub use archive::ArchiveRequest;
 pub use finance::FinanceRequest;
 pub use monthly::MonthlyRequest;
@@ -29,6 +30,9 @@ const MAX_AMOUNT: i64 = 1_000_000_000;
 )]
 pub enum ShopAction {
     Inventory,
+    Search {
+        query: String,
+    },
     SaveItem {
         item: ItemEdit,
     },
@@ -79,6 +83,8 @@ pub struct ItemEdit {
     active: bool,
     #[serde(default)]
     optional_extra: bool,
+    #[serde(default)]
+    extra_price_minor: i64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -158,13 +164,13 @@ fn categories(tx: &Transaction<'_>, expense: bool) -> Result<Vec<Value>> {
 
 fn quantity(tx: &Transaction<'_>, id: &str) -> Result<Option<(i64, i64, Option<i64>)>> {
     Ok(tx.query_row("SELECT on_hand,(SELECT COALESCE(SUM(quantity),0) FROM open_stock_requirements WHERE item_id=s.id),average_cost_micro
-        FROM inventory_items s WHERE s.id=?1",[id], |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?)
+        FROM inventory_items s WHERE s.id=?1 AND s.deleted_at IS NULL",[id], |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?)
 }
 
 fn inventory(tx: &Transaction<'_>, costs: bool) -> Result<Value> {
     let rows=read_rows(tx,"SELECT s.id,COALESCE(p.name,s.name),COALESCE(p.translated_name,s.translated_name),u.symbol,s.category_id,s.notes,
         s.on_hand,(SELECT COALESCE(SUM(quantity),0) FROM open_stock_requirements WHERE item_id=s.id),
-        s.minimum,s.active AND COALESCE(p.active,1),s.product_id,s.package_size,CASE WHEN ?1 THEN s.average_cost_micro END,s.active,s.optional_extra
+        s.minimum,s.active AND COALESCE(p.active,1),s.product_id,s.package_size,CASE WHEN ?1 THEN s.average_cost_micro END,s.active,s.optional_extra,s.extra_price_minor
         FROM inventory_items s JOIN units u ON u.id=s.unit_id LEFT JOIN products p ON p.id=s.product_id
         WHERE s.deleted_at IS NULL ORDER BY s.name,s.id",[costs], |r| {
         let physical=r.get::<_,i64>(6)?;
@@ -173,7 +179,7 @@ fn inventory(tx: &Transaction<'_>, costs: bool) -> Result<Value> {
             "unit":r.get::<_,String>(3)?,"categoryId":r.get::<_,Option<String>>(4)?,"notes":r.get::<_,String>(5)?,
             "physical":physical,"reserved":reserved,"available":physical-reserved,"minimum":r.get::<_,i64>(8)?,
             "active":r.get::<_,bool>(9)?,"productId":r.get::<_,Option<String>>(10)?,"packageSize":r.get::<_,i64>(11)?,
-            "averageCostMicro":r.get::<_,Option<i64>>(12)?,"enabled":r.get::<_,bool>(13)?,"optionalExtra":r.get::<_,bool>(14)?}))
+            "averageCostMicro":r.get::<_,Option<i64>>(12)?,"enabled":r.get::<_,bool>(13)?,"optionalExtra":r.get::<_,bool>(14)?,"extraPriceMinor":r.get::<_,i64>(15)?}))
     })?;
     Ok(json!({"items":rows,"categories":categories(tx,false)?}))
 }
@@ -228,6 +234,7 @@ fn save_item(tx: &Transaction<'_>, actor: &str, item: ItemEdit) -> Reply {
         || !(0..=CAP).contains(&item.minimum)
         || !(0..=CAP).contains(&item.opening)
         || !(1..=1_000_000).contains(&item.package_size)
+        || !(0..=crate::pos::MAX_MINOR).contains(&item.extra_price_minor)
         || !matches!(
             item.unit.as_str(),
             "each" | "bottle" | "can" | "sachet" | "tea_bag" | "g" | "ml"
@@ -240,12 +247,13 @@ fn save_item(tx: &Transaction<'_>, actor: &str, item: ItemEdit) -> Reply {
     {
         return Ok(Err(AuthError::InvalidStock));
     }
+    let optional_extra = item.optional_extra && !matches!(item.unit.as_str(), "g" | "ml");
     let existing = item.id.is_some();
     let id = item.id.unwrap_or_else(|| Uuid::new_v4().to_string());
     if existing {
         if item.opening!=0 || tx.execute("UPDATE inventory_items SET
             name=CASE WHEN product_id IS NULL THEN ?2 ELSE name END,translated_name=NULLIF(?3,''),category_id=?4,
-            notes=?5,minimum=?6,package_size=?7,active=?8,optional_extra=?10,
+            notes=?5,minimum=?6,package_size=?7,active=?8,optional_extra=?10,extra_price_minor=?11,
             unit_id=(SELECT id FROM units WHERE symbol=?9)
             WHERE id=?1 AND deleted_at IS NULL AND (unit_id=(SELECT id FROM units WHERE symbol=?9)
             OR (?9 IN ('each','bottle','can','sachet','tea_bag') AND EXISTS(
@@ -256,14 +264,14 @@ fn save_item(tx: &Transaction<'_>, actor: &str, item: ItemEdit) -> Reply {
                 AND NOT EXISTS(SELECT 1 FROM order_ingredients WHERE item_id=?1)
                 AND product_id IS NULL))
             AND (?8 OR NOT EXISTS(SELECT 1 FROM open_stock_requirements WHERE item_id=?1))",
-            params![id,name,item.translated.trim(),item.category_id,item.notes.trim(),item.minimum,item.package_size,item.active,item.unit,item.optional_extra])?!=1
+            params![id,name,item.translated.trim(),item.category_id,item.notes.trim(),item.minimum,item.package_size,item.active,item.unit,optional_extra,item.extra_price_minor])?!=1
         {
             return Ok(Err(AuthError::InvalidStock));
         }
     } else {
-        tx.execute("INSERT INTO inventory_items(id,unit_id,name,translated_name,category_id,notes,minimum,package_size,active,optional_extra)
-            VALUES(?1,(SELECT id FROM units WHERE symbol=?2),?3,NULLIF(?4,''),?5,?6,?7,?8,?9,?10)",
-            params![id,item.unit,name,item.translated.trim(),item.category_id,item.notes.trim(),item.minimum,item.package_size,item.active,item.optional_extra])?;
+        tx.execute("INSERT INTO inventory_items(id,unit_id,name,translated_name,category_id,notes,minimum,package_size,active,optional_extra,extra_price_minor)
+            VALUES(?1,(SELECT id FROM units WHERE symbol=?2),?3,NULLIF(?4,''),?5,?6,?7,?8,?9,?10,?11)",
+            params![id,item.unit,name,item.translated.trim(),item.category_id,item.notes.trim(),item.minimum,item.package_size,item.active,optional_extra,item.extra_price_minor])?;
         if item.opening > 0 {
             record(
                 tx,
@@ -293,6 +301,9 @@ fn adjustment(
     amount: i64,
     reason: &str,
 ) -> Reply {
+    if matches!(kind, Adjustment::Waste) && !monthly::owner(tx, actor)? {
+        return Ok(Err(AuthError::Forbidden));
+    }
     let reason = reason.trim();
     if Uuid::parse_str(operation).is_err()
         || reason.is_empty()
@@ -499,7 +510,7 @@ impl Auth {
             }
             ShopAction::Finance { request } => request.permission(),
             ShopAction::Archive { .. } => "cash.manage",
-            ShopAction::Monthly { .. } => "",
+            ShopAction::Monthly { .. } | ShopAction::Search { .. } => "",
         };
         self.authorized(
             if permission.is_empty() {
@@ -522,6 +533,7 @@ impl Auth {
 
 fn execute(tx: &Transaction<'_>, actor: &str, action: ShopAction) -> Reply {
     match action {
+        ShopAction::Search { query } => search::find(tx, actor, &query),
         ShopAction::Inventory => Ok(Ok(inventory(tx, true)?)),
         ShopAction::SaveItem { item } => save_item(tx, actor, item),
         ShopAction::Category { expense, category } => save_category(tx, actor, expense, category),

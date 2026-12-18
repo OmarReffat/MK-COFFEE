@@ -655,3 +655,149 @@ fn archive_requires_reauthentication_and_keeps_historical_invoice() {
         1
     );
 }
+
+#[test]
+fn priced_invoice_extras_enforce_ten_units_and_restore_stock_once() {
+    let (_directory, auth, password, category) = fixture();
+    let first = item(&auth, "Extra biscuits", "each", 20);
+    let second = item(&auth, "Extra water", "bottle", 20);
+    let measured = item(&auth, "Measured syrup", "ml", 20);
+    auth.db
+        .transaction(|tx| {
+            tx.execute(
+                "UPDATE inventory_items SET extra_price_minor=200 WHERE id=?1 OR id=?2",
+                params![first, second],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let drink = product(
+        &auth,
+        &category,
+        "Searchable tea",
+        ProductType::Regular,
+        0,
+        1000,
+        Some(300),
+    );
+    let order = Uuid::new_v4().to_string();
+    let revision = change_line(&auth, &order, None, 0, &drink, 1).unwrap();
+    let add = |item_id: &str, quantity, revision| {
+        auth.pos_action(PosAction::Extra {
+            id: order.clone(),
+            item_id: item_id.into(),
+            quantity,
+            revision,
+        })
+    };
+    assert!(matches!(
+        add(&measured, 1, revision),
+        Err(AuthError::InvalidStock)
+    ));
+    let PosResponse::Order(Some(first_saved)) = add(&first, 6, revision).unwrap() else {
+        panic!()
+    };
+    assert!(matches!(
+        add(&second, 5, first_saved.revision),
+        Err(AuthError::ExtraLimit)
+    ));
+    assert_eq!(stock(&auth, "Extra water"), (20, 0));
+    let PosResponse::Order(Some(full)) = add(&second, 4, first_saved.revision).unwrap() else {
+        panic!()
+    };
+    assert_eq!(full.totals.total_minor, 3000);
+    assert_eq!(stock(&auth, "Extra biscuits"), (20, 6));
+    let number = checkout(&auth, &order, full.revision, Method::Card);
+    assert_eq!(checkout(&auth, &order, full.revision, Method::Card), number);
+    let PosResponse::Invoice(receipt) = auth.pos_action(PosAction::Invoice { number }).unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(receipt.lines.len(), 3);
+    assert_eq!(receipt.lines[1].total_minor, 1200);
+    assert_eq!(receipt.summary.total_minor, 3000);
+    assert_eq!(stock(&auth, "Extra biscuits"), (14, 0));
+    assert_eq!(stock(&auth, "Extra water"), (16, 0));
+    let search = request(&auth, json!({"type":"search","query":"biscuits"})).unwrap();
+    let expected_number = number.to_string();
+    assert!(search
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|hit| hit["kind"] == "invoices" && hit["id"] == expected_number.as_str()));
+    for _ in 0..2 {
+        auth.invoice_admin(
+            InvoiceAdminAction::Reverse {
+                number,
+                delete: false,
+                reason: "Fixture".into(),
+                restore_stock: true,
+            },
+            Some(&password),
+        )
+        .unwrap();
+    }
+    assert_eq!(stock(&auth, "Extra biscuits"), (20, 0));
+    assert_eq!(stock(&auth, "Extra water"), (20, 0));
+}
+
+#[test]
+fn waste_requires_owner_and_reason_and_cannot_consume_reserved_units() {
+    let (_directory, auth, password, category) = fixture();
+    let id = item(&auth, "Waste sample", "each", 10);
+    let drink = product(
+        &auth,
+        &category,
+        "Regular tea",
+        ProductType::Regular,
+        0,
+        1000,
+        None,
+    );
+    let order = Uuid::new_v4().to_string();
+    let revision = change_line(&auth, &order, None, 0, &drink, 1).unwrap();
+    auth.pos_action(PosAction::Extra {
+        id: order,
+        item_id: id.clone(),
+        quantity: 6,
+        revision,
+    })
+    .unwrap();
+    let operation = Uuid::new_v4().to_string();
+    let waste = |reason: &str, quantity| {
+        request(
+            &auth,
+            json!({
+                "type":"adjust","kind":"waste","id":id,"operation":operation,"reason":reason,"quantity":quantity,
+            }),
+        )
+    };
+    assert!(matches!(waste(" ", 1), Err(AuthError::InvalidStock)));
+    assert!(matches!(
+        waste("Expired goods", 5),
+        Err(AuthError::InvalidStock)
+    ));
+    auth.save_user(crate::auth::UserEdit {
+        id: None,
+        username: "manager",
+        display_name: "Sample manager",
+        roles: &["manager".into()],
+        active: true,
+        password: Some(&password),
+    })
+    .unwrap();
+    auth.logout().unwrap();
+    auth.login("manager", &password).unwrap();
+    assert!(matches!(
+        waste("Expired goods", 2),
+        Err(AuthError::Forbidden)
+    ));
+    auth.logout().unwrap();
+    auth.login("owner", &password).unwrap();
+    waste("Expired goods", 2).unwrap();
+    waste("Expired goods", 2).unwrap();
+    assert_eq!(stock(&auth, "Waste sample"), (8, 6));
+    let moves = request(&auth, json!({"type":"movements","id":id})).unwrap();
+    assert_eq!(moves[0]["kind"], "waste");
+    assert_eq!(moves[0]["reason"], "Expired goods");
+}
