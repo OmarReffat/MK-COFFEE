@@ -16,3 +16,5 @@ Audit events use fixed action identifiers and minimal actor and entity IDs. Pass
 ## Inventory and accounting checkpoint
 
 `inventory.read` views units and balances; `inventory.adjust` creates materials/packages and posts opening/manual issues. Purchase and expense mutations require their existing management grants. Catalog prices and deduction mode are readable by product readers, while recipe and cost editing require `products.manage`. Checkout requires `pos.sell`; the new `pos.refund` is granted to owners and managers and requires POS access. Sales reports require `reports.sales.read`; profit/cost/cash-flow figures additionally require `reports.profit.read`. All checks occur in Rust.
+
+Schema 8 configuration of sale add-ons requires inventory read + adjustment + product management. The cashier's POS grant lists only enabled add-on sale information (no inventory balance or cost). Waste posting requires inventory read and adjustment; waste records require inventory read. Aggregate profit including waste and add-on cost remains restricted by the existing profit grant.

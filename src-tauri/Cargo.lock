@@ -1962,7 +1962,7 @@ dependencies = [
 
 [[package]]
 name = "mk-coffee"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "mk-coffee-database",
  "serde",
@@ -1978,7 +1978,7 @@ dependencies = [
 
 [[package]]
 name = "mk-coffee-database"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "argon2",
  "getrandom 0.4.3",

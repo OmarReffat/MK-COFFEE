@@ -26,6 +26,36 @@ pub struct SaleLine {
     pub quantity_micros: i64,
 }
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AddonSale {
+    material_id: String,
+    portions: i64,
+    expected_price_minor: i64,
+    expected_portion_micros: i64,
+}
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Addon {
+    material_id: String,
+    name: String,
+    base_unit: String,
+    portion_micros: i64,
+    price_minor: i64,
+    auto_deduct: bool,
+}
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WasteRecord {
+    id: String,
+    name: String,
+    unit: String,
+    quantity_micros: i64,
+    reason: String,
+    actor_name: String,
+    cost_minor: i64,
+    time: String,
+}
+#[derive(Debug, Deserialize)]
 #[serde(
     tag = "type",
     rename_all = "snake_case",
@@ -38,6 +68,23 @@ pub enum BusinessAction {
         name: String,
         base_unit: String,
         discrete: bool,
+    },
+    ConfigureAddon {
+        material_id: String,
+        enabled: bool,
+        portion_micros: i64,
+        price_minor: i64,
+        auto_deduct: bool,
+    },
+    Addons,
+    Waste {
+        pack_id: String,
+        quantity_micros: i64,
+        reason: String,
+        date: String,
+    },
+    WasteRecords {
+        date: String,
     },
     AddPack {
         parent_id: String,
@@ -77,6 +124,8 @@ pub enum BusinessAction {
     },
     Checkout {
         lines: Vec<SaleLine>,
+        #[serde(default)]
+        addons: Vec<AddonSale>,
         expected_total_minor: i64,
         date: String,
     },
@@ -118,6 +167,7 @@ pub struct Material {
     stock_micros: i64,
     value_minor: i64,
     packs: Vec<Pack>,
+    addon: Option<Addon>,
 }
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -178,6 +228,7 @@ pub struct InvoiceLine {
     unit: Option<String>,
     quantity_micros: i64,
     total_minor: i64,
+    is_addon: bool,
 }
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -191,6 +242,9 @@ pub struct ProfitReport {
     sales_minor: i64,
     cogs_minor: i64,
     expenses_minor: i64,
+    waste_minor: i64,
+    addon_sales_minor: i64,
+    addon_cost_minor: i64,
     purchases_minor: i64,
     gross_minor: i64,
     net_minor: i64,
@@ -205,6 +259,8 @@ pub enum Reply {
     Done,
     Saved(String),
     Inventory(Vec<Material>),
+    Addons(Vec<Addon>),
+    WasteRecords(Vec<WasteRecord>),
     Purchases(Vec<PurchaseRecord>),
     Catalog(Vec<Product>),
     ProductDetails(Vec<ProductDetail>),
@@ -240,7 +296,7 @@ fn date_ok(s: &str) -> bool {
     let year: u32 = s[..4].parse().unwrap_or(0);
     let month: usize = s[5..7].parse().unwrap_or(0);
     let day: u32 = s[8..].parse().unwrap_or(0);
-    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
     let days = [
         31,
         if leap { 29 } else { 28 },
@@ -255,7 +311,7 @@ fn date_ok(s: &str) -> bool {
         30,
         31,
     ];
-    year >= 1900 && year <= 9999 && (1..=12).contains(&month) && day >= 1 && day <= days[month - 1]
+    (1900..=9999).contains(&year) && (1..=12).contains(&month) && day >= 1 && day <= days[month - 1]
 }
 fn rounded(num: i128, den: i64) -> Option<i64> {
     if num < 0 || den <= 0 {
@@ -307,9 +363,44 @@ fn move_stock(
     reason: &str,
     purchase: Option<&str>,
     invoice: Option<&str>,
-) -> crate::Result<()> {
-    tx.execute("INSERT INTO inventory_transactions(id,inventory_item_id,purchase_item_id,invoice_item_id,quantity_delta_microunits,reason,recorded_at,value_delta_minor) VALUES(?1,?2,?3,?4,?5,?6,strftime('%Y-%m-%dT%H:%M:%fZ','now'),?7)",params![id(),material,purchase,invoice,qty,reason,cost])?;
-    Ok(())
+) -> crate::Result<String> {
+    let movement = id();
+    tx.execute("INSERT INTO inventory_transactions(id,inventory_item_id,purchase_item_id,invoice_item_id,quantity_delta_microunits,reason,recorded_at,value_delta_minor) VALUES(?1,?2,?3,?4,?5,?6,strftime('%Y-%m-%dT%H:%M:%fZ','now'),?7)",params![movement,material,purchase,invoice,qty,reason,cost])?;
+    Ok(movement)
+}
+fn addon(tx: &Transaction<'_>, material: &str) -> crate::Result<Option<Addon>> {
+    Ok(tx.query_row("SELECT i.id,i.name,u.name,i.addon_portion_micros,i.addon_price_minor,i.addon_auto_deduct FROM inventory_items i JOIN units u ON u.id=i.unit_id WHERE i.id=?1 AND i.is_addon=1", [material], |r| Ok(Addon { material_id:r.get(0)?, name:r.get(1)?, base_unit:r.get(2)?, portion_micros:r.get(3)?, price_minor:r.get(4)?, auto_deduct:r.get(5)? })).optional()?)
+}
+fn addons(tx: &Transaction<'_>) -> crate::Result<Vec<Addon>> {
+    let mut q = tx.prepare("SELECT id FROM inventory_items WHERE is_addon=1 ORDER BY name,id")?;
+    let ids = q
+        .query_map([], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut result = Vec::new();
+    for material in ids {
+        if let Some(a) = addon(tx, &material)? {
+            result.push(a);
+        }
+    }
+    Ok(result)
+}
+fn waste_records(tx: &Transaction<'_>, date: &str) -> crate::Result<Vec<WasteRecord>> {
+    let mut q=tx.prepare("SELECT id,material_name,pack_name,pack_quantity_micros,reason,actor_name,cost_minor,recorded_at FROM stock_waste WHERE business_date=?1 ORDER BY recorded_at DESC,id")?;
+    let rows = q
+        .query_map([date], |r| {
+            Ok(WasteRecord {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                unit: r.get(2)?,
+                quantity_micros: r.get(3)?,
+                reason: r.get(4)?,
+                actor_name: r.get(5)?,
+                cost_minor: r.get(6)?,
+                time: r.get(7)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
 }
 fn materials(tx: &Transaction<'_>) -> crate::Result<Vec<Material>> {
     let mut q = tx.prepare("SELECT id,name,discrete FROM inventory_items ORDER BY name,id")?;
@@ -338,6 +429,7 @@ fn materials(tx: &Transaction<'_>) -> crate::Result<Vec<Material>> {
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         out.push(Material {
+            addon: addon(tx, &id)?,
             id,
             name,
             discrete,
@@ -423,7 +515,7 @@ fn expenses(tx: &Transaction<'_>, date: &str) -> crate::Result<Vec<ExpenseRecord
 }
 fn invoice(tx: &Transaction<'_>, invoice_id: &str) -> crate::Result<Invoice> {
     let mut inv=tx.query_row("SELECT i.id,i.issued_at,i.total_minor,i.reversal_of,EXISTS(SELECT 1 FROM invoices r WHERE r.reversal_of=i.id) FROM invoices i WHERE i.id=?1",[invoice_id],|r|Ok(Invoice{id:r.get(0)?,time:r.get(1)?,total_minor:r.get(2)?,reversal_of:r.get(3)?,reversed:r.get(4)?,items:vec![]}))?;
-    let mut q=tx.prepare("SELECT name_snapshot,unit_snapshot,quantity_microunits,total_minor FROM invoice_items WHERE invoice_id=?1 ORDER BY rowid")?;
+    let mut q=tx.prepare("SELECT name_snapshot,unit_snapshot,quantity_microunits,total_minor,addon_inventory_item_id IS NOT NULL FROM invoice_items WHERE invoice_id=?1 ORDER BY rowid")?;
     inv.items = q
         .query_map([invoice_id], |r| {
             Ok(InvoiceLine {
@@ -431,6 +523,7 @@ fn invoice(tx: &Transaction<'_>, invoice_id: &str) -> crate::Result<Invoice> {
                 unit: r.get(1)?,
                 quantity_micros: r.get(2)?,
                 total_minor: r.get(3)?,
+                is_addon: r.get(4)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -470,11 +563,18 @@ fn profit_report(tx: &Transaction<'_>, date: &str) -> crate::Result<ProfitReport
         |r| r.get(0),
     )?;
     let purchases_minor:i64=tx.query_row("SELECT COALESCE(SUM(l.total_minor),0) FROM purchase_items l JOIN purchases p ON p.id=l.purchase_id WHERE p.business_date=?1",[date],|r|r.get(0))?;
+    let waste_minor: i64 = tx.query_row(
+        "SELECT COALESCE(SUM(cost_minor),0) FROM stock_waste WHERE business_date=?1",
+        [date],
+        |r| r.get(0),
+    )?;
+    let (addon_sales_minor,addon_cost_minor):(i64,i64)=tx.query_row("SELECT COALESCE(SUM(l.total_minor),0),COALESCE(SUM(l.historical_cost_minor),0) FROM invoice_items l JOIN invoices i ON i.id=l.invoice_id WHERE i.business_date=?1 AND l.addon_inventory_item_id IS NOT NULL",[date],|r|Ok((r.get(0)?,r.get(1)?)))?;
     let gross_minor = sales_minor
         .checked_sub(cogs_minor)
         .ok_or(DatabaseError::OperationFailed)?;
     let net_minor = gross_minor
         .checked_sub(expenses_minor)
+        .and_then(|n| n.checked_sub(waste_minor))
         .ok_or(DatabaseError::OperationFailed)?;
     let cash_sales_minor: i64 = tx.query_row("SELECT COALESCE(SUM(p.amount_minor),0) FROM payments p JOIN invoices i ON i.id=p.invoice_id WHERE i.business_date=?1 AND p.method='cash'",[date],|r|r.get(0))?;
     let cash_flow_minor = cash_sales_minor
@@ -485,6 +585,9 @@ fn profit_report(tx: &Transaction<'_>, date: &str) -> crate::Result<ProfitReport
         sales_minor,
         cogs_minor,
         expenses_minor,
+        waste_minor,
+        addon_sales_minor,
+        addon_cost_minor,
         purchases_minor,
         gross_minor,
         net_minor,
@@ -505,14 +608,30 @@ struct PlannedLine {
     estimated: bool,
     usage: Vec<(String, i64, i64)>,
 }
+struct PlannedAddon {
+    material: String,
+    name: String,
+    portions: i64,
+    portion_micros: i64,
+    price: i64,
+    total: i64,
+    cost: Option<i64>,
+    auto: bool,
+    qty: i64,
+}
 fn checkout(
     tx: &Transaction<'_>,
     actor: &str,
     lines: Vec<SaleLine>,
+    addon_lines: Vec<AddonSale>,
     expected: i64,
     date: &str,
 ) -> Domain<Reply> {
-    if !date_ok(date) || !qty_ok(expected) || lines.is_empty() || lines.len() > 200 {
+    if !date_ok(date)
+        || !qty_ok(expected)
+        || lines.is_empty()
+        || lines.len() + addon_lines.len() > 200
+    {
         return Ok(Err(AuthError::InvalidBusinessInput));
     }
     let mut left = BTreeMap::<String, (i64, i64)>::new();
@@ -586,6 +705,87 @@ fn checkout(
             usage,
         });
     }
+    // Optional order-level add-ons share the same reservation map as drink recipes.
+    let mut addon_plan = Vec::new();
+    let mut addon_seen = BTreeSet::new();
+    for l in addon_lines {
+        if !l.portions.checked_mul(MICRO).is_some_and(qty_ok)
+            || !addon_seen.insert(l.material_id.clone())
+        {
+            return Ok(Err(AuthError::InvalidBusinessInput));
+        }
+        let Some(a) = addon(tx, &l.material_id)? else {
+            return Ok(Err(AuthError::BusinessRecordMissing));
+        };
+        if a.price_minor != l.expected_price_minor || a.portion_micros != l.expected_portion_micros
+        {
+            return Ok(Err(AuthError::PriceChanged));
+        }
+        let Some(qty) = a
+            .portion_micros
+            .checked_mul(l.portions)
+            .filter(|n| qty_ok(*n))
+        else {
+            return Ok(Err(AuthError::InvalidBusinessInput));
+        };
+        let Some(line_total) = a
+            .price_minor
+            .checked_mul(l.portions)
+            .filter(|n| amount_ok(*n))
+        else {
+            return Ok(Err(AuthError::InvalidBusinessInput));
+        };
+        let Some(new_total) = total.checked_add(line_total).filter(|n| amount_ok(*n)) else {
+            return Ok(Err(AuthError::InvalidBusinessInput));
+        };
+        total = new_total;
+        if !left.contains_key(&l.material_id) {
+            left.insert(l.material_id.clone(), balance(tx, &l.material_id)?);
+        }
+        let (stock, value) = left
+            .get_mut(&l.material_id)
+            .ok_or(DatabaseError::OperationFailed)?;
+        let cost = if a.auto_deduct {
+            if *stock < qty || *value < 0 {
+                return Ok(Err(AuthError::InsufficientStock));
+            }
+            let Some(cost) = rounded(i128::from(*value) * i128::from(qty), *stock) else {
+                return Ok(Err(AuthError::InvalidBusinessInput));
+            };
+            *stock -= qty;
+            *value -= cost;
+            Some(cost)
+        } else {
+            // Manual consumption is valued but not issued again. If the stock is
+            // empty use the last receipt; absent any known cost, record NULL.
+            let (actual_stock, actual_value) = balance(tx, &l.material_id)?;
+            let basis = if actual_stock > 0 {
+                Some((actual_stock, actual_value))
+            } else {
+                tx.query_row("SELECT quantity_delta_microunits,value_delta_minor FROM inventory_transactions WHERE inventory_item_id=?1 AND reason IN ('purchase','opening') AND quantity_delta_microunits>0 ORDER BY rowid DESC LIMIT 1",[&l.material_id],|r|Ok((r.get(0)?,r.get(1)?))).optional()?
+            };
+            match basis {
+                Some((q, v)) => {
+                    let Some(cost) = rounded(i128::from(v) * i128::from(qty), q) else {
+                        return Ok(Err(AuthError::InvalidBusinessInput));
+                    };
+                    Some(cost)
+                }
+                None => None,
+            }
+        };
+        addon_plan.push(PlannedAddon {
+            material: a.material_id,
+            name: a.name,
+            portions: l.portions,
+            portion_micros: a.portion_micros,
+            price: a.price_minor,
+            total: line_total,
+            cost,
+            auto: a.auto_deduct,
+            qty,
+        });
+    }
     if total != expected {
         return Ok(Err(AuthError::PriceChanged));
     }
@@ -603,6 +803,26 @@ fn checkout(
         tx.execute("INSERT INTO invoice_items(id,invoice_id,variant_id,name_snapshot,unit_snapshot,quantity_microunits,unit_price_minor,total_minor,historical_cost_minor,cost_estimated) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",params![line,inv,l.variant,l.name,l.unit,l.qty,l.price,l.total,l.cost,l.estimated])?;
         for (material, qty, value) in l.usage {
             move_stock(tx, &material, -qty, -value, "sale", None, Some(&line))?;
+        }
+    }
+    for a in addon_plan {
+        let line = id();
+        tx.execute("INSERT INTO order_addons(id,order_id,inventory_item_id,portions,portion_micros,unit_price_minor) VALUES(?1,?2,?3,?4,?5,?6)",params![id(),order,a.material,a.portions,a.portion_micros,a.price])?;
+        let portions = a
+            .portions
+            .checked_mul(MICRO)
+            .ok_or(DatabaseError::OperationFailed)?;
+        tx.execute("INSERT INTO invoice_items(id,invoice_id,variant_id,name_snapshot,unit_snapshot,quantity_microunits,unit_price_minor,total_minor,historical_cost_minor,cost_estimated,addon_inventory_item_id,addon_portion_micros) VALUES(?1,?2,NULL,?3,NULL,?4,?5,?6,?7,?8,?9,?10)",params![line,inv,a.name,portions,a.price,a.total,a.cost,!a.auto,a.material,a.portion_micros])?;
+        if a.auto {
+            move_stock(
+                tx,
+                &a.material,
+                -a.qty,
+                -a.cost.ok_or(DatabaseError::OperationFailed)?,
+                "sale",
+                None,
+                Some(&line),
+            )?;
         }
     }
     tx.execute("INSERT INTO payments(id,invoice_id,amount_minor,method,received_at) VALUES(?1,?2,?3,'cash',strftime('%Y-%m-%dT%H:%M:%fZ','now'))",params![id(),inv,total])?;
@@ -680,7 +900,7 @@ fn refund(tx: &Transaction<'_>, actor: &str, original: &str, date: &str) -> Doma
     tx.execute("INSERT INTO invoices(id,order_id,reversal_of,business_date,issued_at,currency,total_minor) SELECT ?1,order_id,id,?2,strftime('%Y-%m-%dT%H:%M:%fZ','now'),currency,-total_minor FROM invoices WHERE id=?3",params![inv,date,original])?;
     for (original_line, usage) in planned {
         let line = id();
-        tx.execute("INSERT INTO invoice_items(id,invoice_id,variant_id,name_snapshot,unit_snapshot,quantity_microunits,unit_price_minor,total_minor,historical_cost_minor,cost_estimated) SELECT ?1,?2,variant_id,name_snapshot,unit_snapshot,quantity_microunits,-unit_price_minor,-total_minor,-historical_cost_minor,cost_estimated FROM invoice_items WHERE id=?3",params![line,inv,original_line])?;
+        tx.execute("INSERT INTO invoice_items(id,invoice_id,variant_id,name_snapshot,unit_snapshot,quantity_microunits,unit_price_minor,total_minor,historical_cost_minor,cost_estimated,addon_inventory_item_id,addon_portion_micros) SELECT ?1,?2,variant_id,name_snapshot,unit_snapshot,quantity_microunits,-unit_price_minor,-total_minor,-historical_cost_minor,cost_estimated,addon_inventory_item_id,addon_portion_micros FROM invoice_items WHERE id=?3",params![line,inv,original_line])?;
         for (mat, qty, cost) in usage {
             move_stock(tx, &mat, qty, cost, "sale_reversal", None, Some(&line))?;
         }
@@ -694,7 +914,10 @@ impl Auth {
     pub fn business_action(&self, action: BusinessAction) -> Result<Reply, AuthError> {
         use BusinessAction::*;
         let required: &[&str] = match &action {
-            Inventory => &["inventory.read"],
+            Inventory | WasteRecords { .. } => &["inventory.read"],
+            Addons => &["pos.sell"],
+            ConfigureAddon { .. } => &["inventory.read", "inventory.adjust", "products.manage"],
+            Waste { .. } => &["inventory.read", "inventory.adjust"],
             AddMaterial { .. } | AddPack { .. } | Opening { .. } | Issue { .. } => {
                 &["inventory.read", "inventory.adjust"]
             }
@@ -720,6 +943,28 @@ impl Auth {
                     tx.execute("INSERT INTO inventory_items(id,unit_id,name,discrete) VALUES(?1,?2,?3,?4)",params![mat,u,name,discrete])?;
                     tx.execute("INSERT INTO stock_units(id,inventory_item_id,name,parent_count,base_factor) VALUES(?1,?1,?2,1,1)",params![mat,base])?;
                     audit_entity(tx,actor,"inventory.created",&mat)?;Ok(Ok(Reply::Saved(mat)))
+                }
+                ConfigureAddon{material_id,enabled,portion_micros,price_minor,auto_deduct}=>{
+                    let Some(pack)=lookup_pack(tx,&material_id)? else{return Ok(Err(AuthError::BusinessRecordMissing));};
+                    if pack.material!=material_id || enabled && (!qty_ok(portion_micros)||!amount_ok(price_minor)||pack.discrete&&portion_micros%MICRO!=0) {return Ok(Err(AuthError::InvalidBusinessInput));}
+                    tx.execute("UPDATE inventory_items SET is_addon=?1,addon_portion_micros=?2,addon_price_minor=?3,addon_auto_deduct=?4 WHERE id=?5",params![enabled,if enabled{portion_micros}else{0},if enabled{price_minor}else{0},enabled&&auto_deduct,material_id])?;
+                    audit_entity(tx,actor,"inventory.addon_configured",&material_id)?;Ok(Ok(Reply::Done))
+                }
+                Addons=>Ok(Ok(Reply::Addons(addons(tx)?))),
+                WasteRecords{date}=>if date_ok(&date){Ok(Ok(Reply::WasteRecords(waste_records(tx,&date)?)))}else{Ok(Err(AuthError::InvalidBusinessInput))},
+                Waste{pack_id,quantity_micros,reason,date}=>{
+                    if !text_ok(&reason)||!date_ok(&date){return Ok(Err(AuthError::InvalidBusinessInput));}
+                    let Some(pack)=lookup_pack(tx,&pack_id)? else{return Ok(Err(AuthError::BusinessRecordMissing));};
+                    let Some(qty)=convert(&pack,quantity_micros) else{return Ok(Err(AuthError::InvalidBusinessInput));};
+                    let (stock,value)=balance(tx,&pack.material)?;
+                    if stock<qty||value<0{return Ok(Err(AuthError::InsufficientStock));}
+                    let cost=rounded(i128::from(value)*i128::from(qty),stock).ok_or(DatabaseError::OperationFailed)?;
+                    let movement=move_stock(tx,&pack.material,-qty,-cost,"waste",None,None)?;
+                    let name:String=tx.query_row("SELECT name FROM inventory_items WHERE id=?1",[&pack.material],|r|r.get(0))?;
+                    let actor_name:String=tx.query_row("SELECT display_name FROM users WHERE id=?1",[actor],|r|r.get(0))?;
+                    let waste=id();
+                    tx.execute("INSERT INTO stock_waste(id,movement_id,inventory_item_id,actor_id,actor_name,business_date,reason,material_name,pack_name,pack_quantity_micros,cost_minor,recorded_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,strftime('%Y-%m-%dT%H:%M:%fZ','now'))",params![waste,movement,pack.material,actor,actor_name,date,reason.trim(),name,pack.name,quantity_micros,cost])?;
+                    audit_entity(tx,actor,"inventory.waste_recorded",&waste)?;Ok(Ok(Reply::Saved(waste)))
                 }
                 AddPack{parent_id,name,count}=>{
                     let Some(parent)=lookup_pack(tx,&parent_id)? else{return Ok(Err(AuthError::BusinessRecordMissing));};
@@ -794,7 +1039,7 @@ impl Auth {
                     for (mat,qty) in recipe {tx.execute("INSERT INTO recipe_ingredients(recipe_id,inventory_item_id,quantity_microunits) VALUES(?1,?2,?3)",params![r,mat,qty])?;}
                     audit_entity(tx,actor,"product.saved",&variant)?;Ok(Ok(Reply::Saved(variant)))
                 }
-                Checkout{lines,expected_total_minor,date}=>checkout(tx,actor,lines,expected_total_minor,&date),
+                Checkout{lines,addons,expected_total_minor,date}=>checkout(tx,actor,lines,addons,expected_total_minor,&date),
                 Expenses{date}=>if date_ok(&date){Ok(Ok(Reply::Expenses(expenses(tx,&date)?)))}else{Ok(Err(AuthError::InvalidBusinessInput))},
                 AddExpense{name,amount_minor,date}=>{
                     if !text_ok(&name)||!qty_ok(amount_minor)||!date_ok(&date){return Ok(Err(AuthError::InvalidBusinessInput));}
@@ -852,6 +1097,7 @@ mod tests {
         })
         .unwrap();
     }
+    #[allow(clippy::too_many_arguments)] // Compact synthetic fixture factory.
     fn product(
         auth: &Auth,
         variant_id: Option<String>,
@@ -886,6 +1132,7 @@ mod tests {
                 variant_id: variant.into(),
                 quantity_micros: qty,
             }],
+            addons: vec![],
             expected_total_minor: total,
             date: DATE.into(),
         })? {
@@ -995,6 +1242,7 @@ mod tests {
                     quantity_micros: MICRO,
                 },
             ],
+            addons: vec![],
             expected_total_minor: 3000,
             date: DATE.into(),
         });
@@ -1108,5 +1356,281 @@ mod tests {
         assert!(
             matches!(reopened.business_action(BusinessAction::ProfitReport{date:DATE.into()}),Ok(Reply::ProfitReport(p)) if p.net_minor==7000)
         );
+    }
+    fn configure(auth: &Auth, material: &str, price: i64, auto: bool, enabled: bool) {
+        auth.business_action(BusinessAction::ConfigureAddon {
+            material_id: material.into(),
+            enabled,
+            portion_micros: 20 * MICRO,
+            price_minor: price,
+            auto_deduct: auto,
+        })
+        .unwrap();
+    }
+    fn sell_addon(
+        auth: &Auth,
+        variant: &str,
+        material: &str,
+        portions: i64,
+        price: i64,
+        expected: i64,
+    ) -> Result<Invoice, AuthError> {
+        match auth.business_action(BusinessAction::Checkout {
+            lines: vec![SaleLine {
+                variant_id: variant.into(),
+                quantity_micros: MICRO,
+            }],
+            addons: vec![AddonSale {
+                material_id: material.into(),
+                portions,
+                expected_price_minor: price,
+                expected_portion_micros: 20 * MICRO,
+            }],
+            expected_total_minor: expected,
+            date: DATE.into(),
+        })? {
+            Reply::Invoice(i) => Ok(i),
+            _ => panic!("invoice expected"),
+        }
+    }
+    #[test]
+    fn inventory_addon_shares_stock_and_reversal_preserves_snapshot() {
+        let (_dir, db, auth, _pw) = fixture();
+        let sauce = material(&auth, "Sauce", false);
+        receive(&auth, &sauce, 100 * MICRO, 10000);
+        let drink = product(&auth, None, "Drink", &sauce, 10 * MICRO, true, 3000, 0, 0);
+        configure(&auth, &sauce, 1500, true, true);
+        assert!(
+            matches!(auth.business_action(BusinessAction::Addons).unwrap(),Reply::Addons(a) if a.len()==1&&a[0].material_id==sauce)
+        );
+        // Product and add-on reserve the same stock, so five portions + drink cannot fit.
+        assert_eq!(
+            sell_addon(&auth, &drink, &sauce, 5, 1500, 10500).unwrap_err(),
+            AuthError::InsufficientStock
+        );
+        assert_eq!(
+            sell_addon(&auth, &drink, &sauce, 1, 1400, 4400).unwrap_err(),
+            AuthError::PriceChanged
+        );
+        assert_eq!(
+            db.transaction(|tx| balance(tx, &sauce)).unwrap(),
+            (100 * MICRO, 10000)
+        );
+        let inv = sell_addon(&auth, &drink, &sauce, 2, 1500, 6000).unwrap();
+        assert_eq!(inv.items.len(), 2);
+        assert!(inv.items[1].is_addon);
+        assert_eq!(inv.items[1].total_minor, 3000);
+        assert_eq!(
+            db.transaction(|tx| balance(tx, &sauce)).unwrap(),
+            (50 * MICRO, 5000)
+        );
+        let r = db.transaction(|tx| profit_report(tx, DATE)).unwrap();
+        assert_eq!(
+            (
+                r.sales_minor,
+                r.cogs_minor,
+                r.addon_sales_minor,
+                r.addon_cost_minor,
+                r.net_minor
+            ),
+            (6000, 5000, 3000, 4000, 1000)
+        );
+        // Disable and change the add-on after the sale; refunds still use original values.
+        configure(&auth, &sauce, 0, false, false);
+        assert_eq!(
+            sell_addon(&auth, &drink, &sauce, 1, 1500, 4500).unwrap_err(),
+            AuthError::BusinessRecordMissing
+        );
+        let reversal = auth
+            .business_action(BusinessAction::Refund {
+                invoice_id: inv.id,
+                date: DATE.into(),
+            })
+            .unwrap();
+        assert!(
+            matches!(reversal,Reply::Invoice(i) if i.items[1].is_addon&&i.items[1].total_minor == -3000)
+        );
+        assert_eq!(
+            db.transaction(|tx| balance(tx, &sauce)).unwrap(),
+            (100 * MICRO, 10000)
+        );
+        let r = db.transaction(|tx| profit_report(tx, DATE)).unwrap();
+        assert_eq!(
+            (
+                r.sales_minor,
+                r.cogs_minor,
+                r.addon_sales_minor,
+                r.addon_cost_minor
+            ),
+            (0, 0, 0, 0)
+        );
+    }
+    #[test]
+    fn manual_free_addon_and_waste_cost_are_separate_from_cash_and_sales() {
+        let (_dir, db, auth, pw) = fixture();
+        let sauce = material(&auth, "Sauce", false);
+        receive(&auth, &sauce, 100 * MICRO, 10000);
+        let drink = product(
+            &auth,
+            None,
+            "Drink",
+            &sauce,
+            10 * MICRO,
+            false,
+            4000,
+            500,
+            0,
+        );
+        configure(&auth, &sauce, 0, false, true);
+        sell_addon(&auth, &drink, &sauce, 1, 0, 4000).unwrap();
+        assert_eq!(
+            db.transaction(|tx| balance(tx, &sauce)).unwrap(),
+            (100 * MICRO, 10000)
+        );
+        auth.business_action(BusinessAction::Issue {
+            pack_id: sauce.clone(),
+            quantity_micros: 20 * MICRO,
+        })
+        .unwrap();
+        auth.business_action(BusinessAction::Waste {
+            pack_id: sauce.clone(),
+            quantity_micros: 10 * MICRO,
+            reason: "Spilled".into(),
+            date: DATE.into(),
+        })
+        .unwrap();
+        assert_eq!(
+            db.transaction(|tx| balance(tx, &sauce)).unwrap(),
+            (70 * MICRO, 7000)
+        );
+        let r = db.transaction(|tx| profit_report(tx, DATE)).unwrap();
+        assert_eq!(
+            (
+                r.sales_minor,
+                r.cogs_minor,
+                r.waste_minor,
+                r.net_minor,
+                r.cash_flow_minor
+            ),
+            (4000, 2500, 1000, 500, -6000)
+        );
+        assert!(
+            matches!(auth.business_action(BusinessAction::WasteRecords{date:DATE.into()}).unwrap(),Reply::WasteRecords(w) if w.len()==1&&w[0].reason=="Spilled"&&w[0].actor_name=="Fixture owner"&&w[0].cost_minor==1000)
+        );
+        auth.save_user(UserEdit {
+            id: None,
+            username: "cashier",
+            display_name: "Fixture cashier",
+            roles: &["cashier".into()],
+            active: true,
+            password: Some(&pw),
+        })
+        .unwrap();
+        let cashier = Auth::new(db.clone());
+        cashier.login("cashier", &pw).unwrap();
+        assert!(matches!(
+            cashier.business_action(BusinessAction::Addons),
+            Ok(Reply::Addons(_))
+        ));
+        assert_eq!(
+            cashier
+                .business_action(BusinessAction::ConfigureAddon {
+                    material_id: sauce.clone(),
+                    enabled: false,
+                    portion_micros: 0,
+                    price_minor: 0,
+                    auto_deduct: false
+                })
+                .unwrap_err(),
+            AuthError::Forbidden
+        );
+        assert_eq!(
+            cashier
+                .business_action(BusinessAction::Waste {
+                    pack_id: sauce,
+                    quantity_micros: MICRO,
+                    reason: "Spilled".into(),
+                    date: DATE.into()
+                })
+                .unwrap_err(),
+            AuthError::Forbidden
+        );
+        let mut archive = Vec::new();
+        db.write_backup(&mut archive).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let restored = Arc::new(Database::new(dir.path().into()));
+        restored
+            .restore_prepared(restored.prepare_backup(&mut archive.as_slice()).unwrap())
+            .unwrap();
+        let reopened = Auth::new(restored);
+        reopened.login("owner", &pw).unwrap();
+        assert!(
+            matches!(reopened.business_action(BusinessAction::ProfitReport{date:DATE.into()}),Ok(Reply::ProfitReport(p)) if p.waste_minor==1000&&p.addon_cost_minor==2000&&p.net_minor==500)
+        );
+    }
+    #[test]
+    fn ordinary_inventory_remains_ordinary_and_unknown_manual_addon_cost_is_flagged() {
+        let (_dir, db, auth, _pw) = fixture();
+        let sauce = material(&auth, "Sauce", false);
+        let drink = product(
+            &auth,
+            None,
+            "Drink",
+            &sauce,
+            10 * MICRO,
+            false,
+            3000,
+            500,
+            0,
+        );
+        assert!(
+            matches!(auth.business_action(BusinessAction::Addons),Ok(Reply::Addons(a)) if a.is_empty())
+        );
+        configure(&auth, &sauce, 1000, false, true);
+        sell_addon(&auth, &drink, &sauce, 1, 1000, 4000).unwrap();
+        let r = db.transaction(|tx| profit_report(tx, DATE)).unwrap();
+        assert_eq!((r.unknown_cost_lines, r.estimated_lines), (1, 2));
+        assert_eq!(db.transaction(|tx| balance(tx, &sauce)).unwrap(), (0, 0));
+    }
+    #[test]
+    fn schema_seven_upgrade_preserves_stock_and_invoice_values() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
+        let mut connection = crate::connect(file.path()).unwrap();
+        connection
+            .pragma_update(None, "application_id", crate::APPLICATION_ID)
+            .unwrap();
+        crate::migrate(&mut connection, &crate::MIGRATIONS[..7]).unwrap();
+        let u = id();
+        let m = id();
+        let i = id();
+        let l = id();
+        connection
+            .execute(
+                "INSERT INTO units(id,symbol,name) VALUES(?1,'g','gram')",
+                [&u],
+            )
+            .unwrap();
+        connection.execute("INSERT INTO inventory_items(id,unit_id,name,discrete) VALUES(?1,?2,'Old material',0)",params![m,u]).unwrap();
+        connection.execute("INSERT INTO stock_units(id,inventory_item_id,name,parent_count,base_factor) VALUES(?1,?1,'gram',1,1)",[&m]).unwrap();
+        connection.execute("INSERT INTO inventory_transactions(id,inventory_item_id,quantity_delta_microunits,reason,recorded_at,value_delta_minor) VALUES(?1,?2,100000000,'opening','2026-01-01',5000)",params![id(),m]).unwrap();
+        connection.execute("INSERT INTO invoices(id,business_date,issued_at,currency,total_minor) VALUES(?1,?2,'2026-01-01','EGP',2000)",params![i,DATE]).unwrap();
+        connection.execute("INSERT INTO invoice_items(id,invoice_id,name_snapshot,quantity_microunits,unit_price_minor,total_minor,historical_cost_minor,cost_estimated) VALUES(?1,?2,'Old drink',1000000,2000,2000,700,1)",params![l,i]).unwrap();
+        crate::migrate(&mut connection, crate::MIGRATIONS).unwrap();
+        let tx = connection.transaction().unwrap();
+        assert!(addons(&tx).unwrap().is_empty());
+        assert_eq!(balance(&tx, &m).unwrap(), (100 * MICRO, 5000));
+        let r = profit_report(&tx, DATE).unwrap();
+        assert_eq!(
+            (
+                r.sales_minor,
+                r.cogs_minor,
+                r.net_minor,
+                r.addon_sales_minor,
+                r.waste_minor
+            ),
+            (2000, 700, 1300, 0, 0)
+        );
+        assert!(!invoice(&tx, &i).unwrap().items[0].is_addon);
     }
 }

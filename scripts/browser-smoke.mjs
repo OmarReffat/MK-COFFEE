@@ -41,11 +41,15 @@ try {
       const parameters = new URL(globalThis.location.href).searchParams
       const state = parameters.get('auth') ?? 'authenticated'
       const cashier = parameters.get('role') === 'cashier'
+      const business = parameters.get('business') === '1'
       const user = { id: 'fixture', username: 'tester', displayName: cashier ? 'موظف التجربة' : 'مالك التجربة' }
       const permissions = cashier ? ['pos.sell', 'tables.manage', 'products.read'] : [
         'pos.sell', 'tables.manage', 'products.read', 'inventory.read', 'purchases.read',
         'expenses.read', 'reports.sales.read', 'settings.manage', 'backup.restore', 'tables.configure',
       ]
+      if (business && !cashier) permissions.push('inventory.adjust','products.manage','reports.profit.read')
+      const sauce={materialId:'sauce',name:'صوص كراميل',baseUnit:'مللي',portionMicros:20000000,priceMinor:500,autoDeduct:true}
+      const drink={variantId:'tea',name:'شاي',unit:'كوب',priceMinor:1000,autoDeduct:false}
       let tables = Array.from({ length: 8 }, (_, index) => ({
         id: String(index + 1), name: 'ترابيزة ' + (index + 1), number: index + 1, active: true,
         outOfService: false, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z',
@@ -58,7 +62,17 @@ try {
               return { state, permissions, user }
             }
             if (command === 'business_action') {
-              if (['inventory','catalog','product_details','purchases','expenses'].includes(request.type)) return {kind:request.type,data:[]}
+              if (business) {
+                if(request.type==='inventory') return {kind:'inventory',data:[{id:'sauce',name:sauce.name,discrete:false,stockMicros:100000000,valueMinor:1000,addon:sauce,packs:[{id:'sauce',name:'مللي',parentId:null,parentCount:1,baseFactor:1}]}]}
+                if(request.type==='catalog') return {kind:'catalog',data:[drink]}
+                if(request.type==='addons') return {kind:'addons',data:[sauce]}
+                if(request.type==='waste_records') return {kind:'waste_records',data:[{id:'waste',name:sauce.name,unit:'مللي',quantityMicros:5000000,reason:'تالف',actorName:'مالك التجربة',costMinor:50,time:'2026-01-01T12:00:00Z'}]}
+                if(request.type==='checkout'){
+                  if(request.expectedTotalMinor!==2000||request.addons?.[0]?.portions!==2) throw Error('Incorrect add-on checkout')
+                  return {kind:'invoice',data:{id:'sale',time:'2026-01-01T12:00:00Z',totalMinor:2000,reversalOf:null,reversed:false,items:[{name:drink.name,unit:'كوب',quantityMicros:1000000,totalMinor:1000},{name:sauce.name,isAddon:true,unit:null,quantityMicros:2000000,totalMinor:1000}]}}
+                }
+              }
+              if (['inventory','catalog','product_details','purchases','expenses','addons','waste_records'].includes(request.type)) return {kind:request.type,data:[]}
               if (request.type === 'sales_report') return {kind:'sales_report',data:{salesMinor:0,invoices:[]}}
             }
             if (command === 'table_action') {
@@ -148,7 +162,27 @@ try {
     if (width < 768) assert.equal(await nav.isVisible(), false)
     await page.goBack()
     await main.getByRole('heading', { name: 'الرئيسية' }).waitFor()
-    await page.goto(origin + '/#/unknown')
+    await page.goto(origin + '/?business=1#/inventory')
+    await main.getByRole('button',{name:'تعديل إعداد الإضافة'}).click()
+    await main.getByRole('checkbox',{name:'يستخدم كإضافة للمشروبات'}).waitFor()
+    assert.equal(await main.getByRole('checkbox',{name:'يستخدم كإضافة للمشروبات'}).isChecked(),true)
+    assert.equal(await main.getByRole('checkbox',{name:'خصم الإضافة تلقائيًا من المخزون'}).isChecked(),true)
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width)
+    if(screenshots && width!==320) await page.screenshot({path:resolve(screenshots,'inventory-addons-'+width+'.png'),fullPage:true})
+    await main.getByRole('button',{name:'إلغاء',exact:true}).click()
+    await main.getByRole('searchbox',{name:'بحث في السجلات'}).fill('كراميل')
+    assert.equal(await main.getByText('تالف',{exact:true}).count(),1)
+    await main.getByRole('searchbox',{name:'بحث في السجلات'}).fill('zzz')
+    assert.equal(await main.getByText('تالف',{exact:true}).count(),0)
+    await page.goto(origin + '/?business=1#/pos')
+    await main.getByRole('button',{name:/شاي/}).click()
+    await main.getByRole('button',{name:/صوص كراميل/}).click()
+    await main.getByRole('textbox',{name:'عدد الإضافات'}).fill('٢')
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width)
+    if(screenshots && width!==320) await page.screenshot({path:resolve(screenshots,'pos-addons-'+width+'.png'),fullPage:true})
+    await main.getByRole('button',{name:'تحصيل نقدي وإغلاق الفاتورة'}).click()
+    await main.getByRole('heading',{name:'تم تسجيل الفاتورة'}).waitFor()
+        await page.goto(origin + '/#/unknown')
     await page.waitForURL(origin + '/#/')
     await page.goto(origin + '/#/tables')
     const tableGrid = page.locator('.table-grid')
@@ -169,6 +203,9 @@ try {
       await page.screenshot({ path: resolve(screenshots, 'tables-' + (width === 1440 ? 'desktop' : 'mobile') + '-' + theme + '.png') })
     }
     await assertTableLayout()
+    await page.getByRole('searchbox',{name:'بحث في السجلات'}).fill('٢')
+    assert.equal(await tableGrid.locator('li').count(),1)
+    await page.getByRole('searchbox',{name:'بحث في السجلات'}).fill('')
     await capture('light')
     await page.getByRole('button', { name: 'الوضع الداكن' }).click()
     await page.reload()

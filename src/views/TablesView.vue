@@ -3,6 +3,7 @@ import { Armchair, CircleCheck, CircleMinus, Clock3, LayoutGrid, Plus } from '@l
 import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { canAccess } from '../auth/permissions'
+import { matchesSearch } from '../business/transport'
 import TableCard from '../components/TableCard.vue'
 import { t } from '../localization'
 import type { MessageKey } from '../localization'
@@ -27,7 +28,8 @@ const totals = computed(() => {
   return counts
 })
 const filter = ref<TableStatus | 'total'>('total')
-const visibleTables = computed(() => tableStore.rows.filter(table => filter.value === 'total' || tableStatus(table) === filter.value))
+const search = ref('')
+const visibleTables = computed(() => tableStore.rows.filter(table => (filter.value === 'total' || tableStatus(table) === filter.value) && matchesSearch(search.value,table.name,table.number)))
 const error = ref<MessageKey>()
 const dialogError = ref<MessageKey>()
 const dialog = ref<HTMLDialogElement | null>(null)
@@ -168,12 +170,13 @@ onUnmounted(() => {
         </button>
       </div>
 
+      <label class="surface grid gap-1 p-3 font-bold">{{ t('searchRecords') }}<input v-model="search" type="search" class="min-h-11 w-full rounded-lg px-3"></label>
       <ul v-if="visibleTables.length" class="table-grid">
         <li v-for="table in visibleTables" :key="table.id" class="min-w-0">
           <TableCard :table="table" :actionable="table.active || canConfigure" :disabled="tableStore.busy" @manage="open($event, table)" />
         </li>
       </ul>
-      <p v-else class="surface p-5 text-mk-muted" role="status">{{ t(filter === 'total' ? 'noTables' : 'noTablesInFilter') }}</p>
+      <p v-else class="surface p-5 text-mk-muted" role="status">{{ t(search ? 'noSearchResults' : filter === 'total' ? 'noTables' : 'noTablesInFilter') }}</p>
     </template>
 
     <dialog ref="dialog" class="table-dialog surface" aria-labelledby="table-dialog-title" @cancel.prevent="close">

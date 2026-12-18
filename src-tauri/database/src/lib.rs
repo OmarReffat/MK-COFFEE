@@ -23,6 +23,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("005_legacy.sql"),
     include_str!("006_tables.sql"),
     include_str!("007_inventory_accounting.sql"),
+    include_str!("008_addons_waste.sql"),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

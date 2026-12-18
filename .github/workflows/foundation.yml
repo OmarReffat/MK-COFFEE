@@ -5,6 +5,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      sign_android:
+        description: Sign Android for customer delivery with the protected release key (main only)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -229,3 +234,68 @@ jobs:
         shell: pwsh
         run: |
           cargo run --release --locked --manifest-path src-tauri/Cargo.toml -p mk-coffee-database --example portability_fixture -- verify android "$env:RUNNER_TEMP/android-restore-db" "portability/android.mkb"
+
+  handover-candidate:
+    needs: [frontend, windows, android, android-runtime, windows-restore-fixture]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: mk-coffee-windows-x64
+          path: handover/windows
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: mk-coffee-android-unsigned
+          path: handover/android-unsigned
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: mk-coffee-android-debug-signed
+          path: handover/android-test-only
+      - name: Document and hash verified candidate artifacts
+        run: |
+          cp docs/CLIENT_HANDOVER.md handover/README.md
+          cd handover
+          find windows android-unsigned android-test-only -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          printf '%s\n' "$GITHUB_SHA" > SOURCE_COMMIT
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: mk-coffee-client-handover-candidate
+          path: handover/
+          if-no-files-found: error
+
+  android-customer-signing:
+    # Do not expose release keys to PR runs; require a reviewed main-branch dispatch
+    # and protect this environment with reviewers in repository settings.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.sign_android
+    needs: handover-candidate
+    environment: client-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: mk-coffee-android-unsigned
+          path: unsigned
+      - name: Install pinned Android build tools
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager 'build-tools;37.0.0'
+      - name: Sign and verify release APKs
+        env:
+          MK_ANDROID_KEYSTORE_BASE64: ${{ secrets.MK_ANDROID_KEYSTORE_BASE64 }}
+          MK_ANDROID_STORE_PASSWORD: ${{ secrets.MK_ANDROID_STORE_PASSWORD }}
+          MK_ANDROID_KEY_ALIAS: ${{ secrets.MK_ANDROID_KEY_ALIAS }}
+          MK_ANDROID_KEY_PASSWORD: ${{ secrets.MK_ANDROID_KEY_PASSWORD }}
+        run: bash scripts/sign-android-release.sh unsigned signed
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: mk-coffee-android-customer-signed
+          path: signed/
+          if-no-files-found: error
