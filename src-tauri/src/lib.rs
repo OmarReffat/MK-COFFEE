@@ -1,5 +1,6 @@
 mod auth;
 mod backup;
+mod business;
 mod legacy;
 mod tables;
 
@@ -32,7 +33,8 @@ pub fn run() {
             auth::admin_action,
             backup::backup_action,
             legacy::legacy_action,
-            tables::table_action
+            tables::table_action,
+            business::business_action
         ])
         .run(tauri::generate_context!())
         .expect("Failed to start MK COFFEE");
@@ -82,7 +84,8 @@ mod tests {
                 "allow-admin-action",
                 "allow-backup-action",
                 "allow-legacy-action",
-                "allow-table-action"
+                "allow-table-action",
+                "allow-business-action"
             ])
         );
         assert_eq!(capability["local"], true);

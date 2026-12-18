@@ -39,7 +39,7 @@ try {
     $inventoryName = [System.Windows.Automation.PropertyCondition]::new($byName, 'المخزون')
     $link = [System.Windows.Automation.PropertyCondition]::new($byType, [System.Windows.Automation.ControlType]::Hyperlink)
     $inventory = [System.Windows.Automation.AndCondition]::new($inventoryName, $link)
-    $pending = [System.Windows.Automation.PropertyCondition]::new($byName, 'هذا القسم لم يُنفّذ بعد.')
+    $inventoryContent = [System.Windows.Automation.PropertyCondition]::new($byName, 'إضافة خامة')
 
     $checkboxType = [System.Windows.Automation.PropertyCondition]::new($byType, [System.Windows.Automation.ControlType]::CheckBox)
     $show = Wait-ForElement $window $checkboxType 'the first-run password visibility control'
@@ -59,7 +59,7 @@ try {
     Wait-ForElement $window $homeCondition 'the Arabic home screen' | Out-Null
     $inventoryLink = Wait-ForElement $window $inventory 'the inventory link'
     $inventoryLink.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-    Wait-ForElement $window $pending 'the inventory route content' | Out-Null
+    Wait-ForElement $window $inventoryContent 'the inventory route content' | Out-Null
     $tablesName = [System.Windows.Automation.PropertyCondition]::new($byName, 'الطاولات')
     $tablesLink = Wait-ForElement $window ([System.Windows.Automation.AndCondition]::new($tablesName, $link)) 'the Tables link'
     $tablesLink.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()

@@ -47,13 +47,13 @@ async function mountApp() {
 }
 
 describe('application shell', () => {
-  it('renders and labels every planned module when navigating', async () => {
+  it('renders and labels each business module when navigating', async () => {
     const { get, router } = await mountApp()
 
     for (const section of sections.filter(section => section.path !== '/settings' && section.path !== '/tables')) {
       await router.push(section.path)
       expect(get('h1').textContent).toBe(t(section.title))
-      expect(get('main').textContent).toContain('هذا القسم لم يُنفّذ بعد.')
+      expect(get('main').textContent).not.toContain('هذا القسم لم يُنفّذ بعد.')
       expect(get('nav [aria-current="page"]').textContent?.trim()).toBe(t(section.title))
     }
 
@@ -119,7 +119,7 @@ it('localizes rendered content and controls document direction independently of 
   expect(document.documentElement.lang).toBe('en')
   expect(document.documentElement.dir).toBe('ltr')
   expect(get('h1').textContent).toBe('Inventory')
-  expect(get('main').textContent).toContain('This section is pending implementation.')
+  expect(get('main').textContent).toContain('Add the smallest unit')
   expect(get('nav').getAttribute('aria-label')).toBe('Primary navigation')
   expect(router.currentRoute.value.path).toBe('/inventory')
 })

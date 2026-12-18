@@ -1,6 +1,6 @@
 # MK COFFEE
 
-MK COFFEE is an offline-first point of sale and inventory application for Windows and Android. Phase 01 establishes the Arabic RTL application shell. POS, tables, inventory, products, purchasing, expenses, reporting, and settings routes display their implementation status.
+MK COFFEE is an offline-first point of sale and inventory application for Windows and Android. Phase 01 establishes the Arabic RTL application shell. The application implements tables, local authentication, and an inventory/accounting checkpoint with a cash checkout, catalog, nested stock units, purchasing, expenses, and reports. Full table-order lifecycle and shifts remain planned.
 
 ## Develop locally
 
@@ -28,3 +28,7 @@ The original business reference is tracked under the literal filename `MK%20COFF
 New installations start with eight tables. From **Tables**, cashiers can update service status, while owners and managers can configure the table list and deactivate unavailable tables. Tables with order history can be deactivated. They remain linked to their historical orders. The occupied count will use active POS orders when that workflow is implemented.
 
 Tables are stored in local SQLite and included in portable backups. Database and backup encryption remain outstanding. See the [architecture](docs/ARCHITECTURE.md) and [implementation status](docs/IMPLEMENTATION_STATUS.md).
+
+## Client handover
+
+Version 0.2.0 is the release candidate. See the [Arabic installation and acceptance guide](docs/CLIENT_HANDOVER.md) for configuration, verified build artifacts, signing and outstanding production gates.
