@@ -57,6 +57,10 @@ try {
               if (request.type === 'login') throw 'invalid_credentials'
               return { state, permissions, user }
             }
+            if (command === 'business_action') {
+              if (['inventory','catalog','product_details','purchases','expenses'].includes(request.type)) return {kind:request.type,data:[]}
+              if (request.type === 'sales_report') return {kind:'sales_report',data:{salesMinor:0,invoices:[]}}
+            }
             if (command === 'table_action') {
               const table = tables.find(row => row.id === request.id)
               if (request.type === 'save') {

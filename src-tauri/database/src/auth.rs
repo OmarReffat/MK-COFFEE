@@ -33,6 +33,12 @@ pub enum AuthError {
     UnknownTable,
     TableHasHistory,
     InactiveTable,
+    InvalidBusinessInput,
+    BusinessRecordMissing,
+    InsufficientStock,
+    PriceChanged,
+    AlreadyReversed,
+    DuplicateBusinessName,
 }
 
 impl From<DatabaseError> for AuthError {

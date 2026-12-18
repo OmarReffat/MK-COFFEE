@@ -8,8 +8,8 @@ import { sections } from '../router/sections'
 const allowed = inject(canAccess, () => false)
 const visibleSections = computed(() => sections.filter(section => allowed(section.permission)))
 const panels = [
-  { label: 'salesOverview', permission: 'reports.sales.read', icon: Activity },
-  { label: 'inventoryAlerts', permission: 'inventory.read', icon: Boxes },
+  { label: 'salesOverview', permission: 'reports.sales.read', path: '/reports', icon: Activity },
+  { label: 'inventory', permission: 'inventory.read', path: '/inventory', icon: Boxes },
 ] as const
 const activityPanels = computed(() => panels.filter(panel => allowed(panel.permission)))
 </script>
@@ -42,8 +42,7 @@ const activityPanels = computed(() => panels.filter(panel => allowed(panel.permi
         <h2 class="panel-heading"><component :is="panel.icon" :size="19" aria-hidden="true" />{{ t(panel.label) }}</h2>
         <div class="activity-empty">
           <component :is="panel.icon" :size="35" :stroke-width="1.5" aria-hidden="true" />
-          <strong>{{ t('unavailable') }}</strong>
-          <p>{{ t('activityPending') }}</p>
+          <RouterLink :to="panel.path" class="ui-button px-4">{{ t(panel.label) }}</RouterLink>
         </div>
       </article>
     </section>

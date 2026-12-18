@@ -29,6 +29,7 @@ fn main() {
             "backup_action",
             "legacy_action",
             "table_action",
+            "business_action",
         ]),
     ))
     .expect("Failed to configure the Tauri app");

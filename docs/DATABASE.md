@@ -17,3 +17,11 @@ Entity IDs are UUID strings. The schema checks length, and repositories must gen
 Each upgrade executes in one IMMEDIATE transaction. Version 1 creates the migration ledger. Version 2 creates domain tables. Each applied version updates the ledger and SQLite user version in the same transaction.
 
 Version 3 introduces security revisions. Version 4 seeds the permission catalog and role grants. Version 5 adds legacy import metadata and staging records. Version 6 extends café tables with unique numbers, service and active flags, and timestamps. Eight default tables are inserted only when a new database is staged for first creation. An advisory OS lock in the private directory serializes app instances so a second instance cannot retain an open connection across restore.
+
+## Schema 7 — Inventory and cost accounting
+
+- An inventory item has a stable base unit; `stock_units` stores named packaging levels, parent unit, count and exact cumulative base factor. Existing inventory IDs become base pack IDs; no opening quantities or prices are invented. Pack definitions are append-only to preserve conversions.
+- Quantities are integer millionths of base units; counted items reject fractional base units. Money is integer minor units. `inventory_transactions.value_delta_minor` records the value of each movement. Weighted average is used on issues; the final issue takes the remaining value.
+- Purchase items snapshot the chosen package and quantity. Opening stock is a non-cash movement. Manual issues reduce stock and value but do not add a second expense to reports.
+- Products default to manual stock consumption and estimated unit cost. The independent auto-deduction flag uses the latest ingredient recipe in base quantities and a separate additional-cost field. Checkouts atomically insert the cash payment, invoice snapshots and optional stock movements. The server validates prices and aggregate availability before writes.
+- A cash reversal creates a dated negative invoice and payment, and restores original automatic movements at their original costs. It does not erase history. Profit reporting uses invoice cost snapshots, subtracts operating expenses once, and reports stock purchases separately in recorded cash flow. Unknown legacy costs are flagged; legacy staged JSON remains outside reports.
