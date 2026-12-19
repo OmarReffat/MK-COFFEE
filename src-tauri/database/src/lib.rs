@@ -42,6 +42,7 @@ pub enum DatabaseError {
     UnsupportedFile,
     IntegrityFailure,
     FutureSchema,
+    IncompatibleSchema,
     MigrationFailed,
     Busy,
     OperationFailed,
@@ -186,6 +187,7 @@ fn open_database(path: &Path) -> Result<Connection> {
     {
         return Err(DatabaseError::UnsupportedFile);
     }
+    validate_schema_lineage(&identity, MIGRATIONS.len())?;
     drop(identity);
     let mut connection = connect(path)?;
     if connection.query_row("PRAGMA quick_check(1)", [], |row| row.get::<_, String>(0))? != "ok" {
@@ -260,7 +262,34 @@ fn create_database(path: &Path) -> Result<()> {
     Ok(())
 }
 
+// Phase 03.3 and later use product_pos_unit. The withdrawn 0.2.0 candidate
+// reused schema numbers 7 and 8 for different tables. Never apply this
+// migration sequence to that incompatible lineage, even with a matching app ID.
+fn validate_schema_lineage(connection: &Connection, latest: usize) -> Result<()> {
+    let version: u32 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if version as usize > latest {
+        return Err(DatabaseError::FutureSchema);
+    }
+    if version >= 7 {
+        let correct: bool = connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='index' AND name='product_pos_unit')",
+            [],
+            |row| row.get(0),
+        )?;
+        let divergent: bool = connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='stock_units')",
+            [],
+            |row| row.get(0),
+        )?;
+        if !correct || divergent {
+            return Err(DatabaseError::IncompatibleSchema);
+        }
+    }
+    Ok(())
+}
+
 fn migrate(connection: &mut Connection, migrations: &[&str]) -> Result<()> {
+    validate_schema_lineage(connection, migrations.len())?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let version =
         transaction.pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0))?;
