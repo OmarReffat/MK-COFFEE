@@ -192,7 +192,7 @@ fn hotfix_reopens_original_phase_04_databases_and_preserves_records() {
             ).unwrap();
         }
         db.transaction(|tx| {
-            assert_eq!(tx.pragma_query_value(None,"user_version",|r| r.get::<_, usize>(0))?, MIGRATIONS.len());
+            assert_eq!(tx.pragma_query_value(None,"user_version",|r| r.get::<_, i64>(0))?, MIGRATIONS.len() as i64);
             assert_eq!(tx.query_row("SELECT name FROM products WHERE id='00000000-0000-4000-8000-000000000010'",[],|r| r.get::<_,String>(0))?, "Synthetic tea");
             assert_eq!(tx.query_row("SELECT total_minor FROM invoices WHERE id='00000000-0000-4000-8000-000000000011'",[],|r| r.get::<_, i64>(0))?,4500);
             Ok(())
