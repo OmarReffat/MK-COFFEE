@@ -161,3 +161,7 @@ The 0.2.0 candidate built from the earlier main branch was not an upgrade of the
 This is a recovery-only release; the separate requested nested-package and opt-in auto-deduction changes need to be reconciled with the established inventory ledger before delivery. Do not use the 0.2.0 candidate or its demo backup with the Phase 04.1 database. Copy the full Windows application data folder (`%LOCALAPPDATA%\com.mkcoffee.pos`) while the app is closed before upgrading.
 
 Synthetic SQLite checks verified migration and retained products/invoice totals from established schema 6, 7, 8, 11, 13 and 14. New native regression tests cover both production-lineage reopening and rejection of the divergent candidate without modifying its file. ESLint, TypeScript and nine existing frontend unit tests passed locally. Native tests and installer verification are delegated to hosted Foundation checks because the local offline Rust cache lacks the image dependency. No testing has been performed on the customer's actual database or Windows computer.
+
+## Damage entry from product and stock cards
+
+The 0.2.1 interface now opens the existing damage adjustment for the linked inventory item. It shows the unit, available quantity and projected remainder. The ledger and permissions are unchanged. Frontend build, lint and ten tests passed, including a simulated adjustment with reserved stock. Native installers and device behavior remain unverified.

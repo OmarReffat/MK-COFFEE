@@ -199,6 +199,9 @@ onMounted(load)
             {{ t(product.stock.available === 0 ? 'stockEmpty' : product.stock.available <= product.stock.minimum ? 'stockLow' : 'stockAvailable') }} ·
             {{ product.stock.available }} {{ product.productType === 'weight' ? t('gram') : product.stock.measureLabel || t('each') }}
           </small>
+          <RouterLink v-if="product.stock && product.stock.available > 0 && allowed('inventory.read') && allowed('inventory.adjust')"
+            :to="{ path: '/inventory', query: { product: product.stock.itemId || product.id, adjust: 'damage' } }"
+            class="ui-button px-3">{{ t('recordDamage') }}</RouterLink>
           <RouterLink v-if="product.stock && allowed('inventory.read')" :to="{ path: '/inventory', query: { product: product.id } }" class="ui-button px-3">{{ t('stockMovements') }}</RouterLink>
           <small v-if="product.costMinor !== undefined" class="text-mk-muted">{{ t('cost') }} · <bdi>{{ money(product.costMinor) }}</bdi></small>
           <button v-if="allowed('products.manage')" type="button" class="ui-button w-fit px-3" :disabled="busy" @click="open('product', product)">{{ t('edit') }}</button>

@@ -29,6 +29,7 @@ const extraEligible = computed(() => !(['g', 'ml'] as string[]).includes(edit.va
 const visibleKinds = computed(() => adjustmentKinds.filter(option => option !== 'waste' || allowed('cash.manage')))
 const amount = ref(0)
 const kind = ref<typeof adjustmentKinds[number]>('addition')
+const deduction = computed(() => ['damage', 'expired', 'waste'].includes(kind.value))
 const reason = ref('')
 let operation = ''
 
@@ -44,16 +45,16 @@ const cat = (id: string | null) => data.value?.categories.find(row => row.id ===
 const title = (key: string) => t(key as MessageKey)
 const status = (row: Item) => !row.active ? 'disabled' : row.available === 0 ? 'stockEmpty' : row.available <= row.minimum ? 'stockLow' : 'stockAvailable'
 
-function getMoves(item: Item, autoAdjust = false) {
+function getMoves(item: Item, autoAdjust: boolean | 'damage' = false) {
   selected.value = item
   moves.value = undefined
-  void run(() => shop<Movement[]>({type: 'movements', id: item.id}), value => { moves.value = value; if (autoAdjust) adjust() })
+  void run(() => shop<Movement[]>({type: 'movements', id: item.id}), value => { moves.value = value; if (autoAdjust) adjust(autoAdjust === 'damage' ? 'damage' : 'addition') })
 }
 async function load() {
   await run(() => shop<Inventory>({type: 'inventory'}), value => { data.value = value })
   const key = route.query.product
   const item = data.value?.items.find(row => row.id === key || row.productId === key)
-  if (item) getMoves(item)
+  if (item) getMoves(item, route.query.adjust === 'damage' && allowed('inventory.adjust') && item.available > 0 ? 'damage' : false)
 }
 function editItem(item?: Item) {
   edit.value = item ? { id: item.id, name: item.name, translated: item.translated ?? '', unit: item.unit, categoryId: item.categoryId ?? '',
@@ -130,6 +131,7 @@ onMounted(load)
             <div><dt>{{ t('minimumStock') }}</dt><dd>{{ row.minimum }} {{ t(row.unit) }}</dd></div>
           </dl>
           <p class="text-sm font-bold" :class="status(row) === 'stockAvailable' ? 'text-mk-green' : 'text-mk-red'">{{ t(status(row)) }}</p>
+          <button v-if="allowed('inventory.adjust') && row.available > 0" type="button" class="ui-button mt-2 px-3" :disabled="busy" @click="getMoves(row, 'damage')">{{ t('recordDamage') }}</button>
           <ArchiveButton v-if="allowed('cash.manage')" :id="row.id" :name="displayName(row)" inventory @deleted="selected = undefined; load()" />
           <button v-if="allowed('inventory.adjust')" class="ui-button mt-2 px-3" @click="editItem(row)">{{ t('edit') }}</button>
         </li>
@@ -181,10 +183,14 @@ onMounted(load)
     </dialog>
     <dialog ref="adjustment" class="surface table-dialog" :aria-label="t('stockManage')">
       <form class="pos-form" @submit.prevent="saveAdjustment">
+        <h2 v-if="selected" class="font-bold">{{ displayName(selected) }} · {{ t('stockAvailable') }} {{ selected.available }} {{ t(selected.unit) }}</h2>
         <label>{{ t('movementKind') }}<select v-model="kind" class="pos-input">
           <option v-for="option in visibleKinds" :key="option" :value="option">{{ t(option) }}</option>
         </select></label>
-        <label>{{ t('quantity') }}<input v-model.number="amount" type="number" :min="kind === 'count' ? 0 : 1" :max="kind === 'waste' ? selected?.available : undefined" required class="pos-input" /></label>
+        <label>{{ t('quantity') }}<input v-model.number="amount" type="number" :min="kind === 'count' ? 0 : 1" :max="deduction ? selected?.available : undefined" required class="pos-input" /></label>
+        <p v-if="deduction && selected && Number.isInteger(amount) && amount > 0 && amount <= selected.available">
+          {{ t('afterDamage') }} {{ selected.available - amount }} {{ t(selected.unit) }}
+        </p>
         <label>{{ t('stockReason') }}<input v-model="reason" required maxlength="300" class="pos-input" /></label>
         <p v-if="error" role="alert">{{ t(error) }}</p>
         <div class="pos-tools"><button class="ui-primary px-4" :disabled="busy">{{ t('save') }}</button><button type="button" class="ui-button px-4" @click="adjustment?.close()">{{ t('dismiss') }}</button></div>
