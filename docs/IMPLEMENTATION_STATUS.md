@@ -153,3 +153,11 @@ Schema 14 adds an editable unit selling price for enabled POS extras. A single i
 The authenticated header searches authorized catalog, inventory, table, open order, ordinary invoice, purchase, and expense records and links to their pages. Search runs locally and excludes deleted invoices and monthly account invoices.
 
 Local verification covers the ten-unit limit, invoice prices and totals, reservation and reversal idempotency, Owner-only waste with protected reservations, and opening a matching invoice from an Arabic-digit search. Windows and Android packaging and runtime checks run through the existing Foundation workflow.
+
+## 0.2.1 — Windows database compatibility recovery
+
+The 0.2.0 candidate built from the earlier main branch was not an upgrade of the Phase 04.1 application: its independent migrations 7–8 conflicted with the established 7–14 history. Version 0.2.1 is based on the Phase 04.1 lineage and preserves migrations 1–14 and all existing records, application identity, database path, and business features. A read-only compatibility check rejects newer schemas and the divergent candidate before opening for writes; the authentication screen reports a localized actionable error. Existing backups are still checked against the expected schema. No automatic downgrade, deletion, reset, or divergent-schema import is performed.
+
+This is a recovery-only release; the separate requested nested-package and opt-in auto-deduction changes need to be reconciled with the established inventory ledger before delivery. Do not use the 0.2.0 candidate or its demo backup with the Phase 04.1 database. Copy the full Windows application data folder (`%LOCALAPPDATA%\com.mkcoffee.pos`) while the app is closed before upgrading.
+
+Synthetic SQLite checks verified migration and retained products/invoice totals from established schema 6, 7, 8, 11, 13 and 14. New native regression tests cover both production-lineage reopening and rejection of the divergent candidate without modifying its file. ESLint, TypeScript and nine existing frontend unit tests passed locally. Native tests and installer verification are delegated to hosted Foundation checks because the local offline Rust cache lacks the image dependency. No testing has been performed on the customer's actual database or Windows computer.
