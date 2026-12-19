@@ -165,3 +165,7 @@ Synthetic SQLite checks verified migration and retained products/invoice totals 
 ## Damage entry from product and stock cards
 
 The 0.2.1 interface now opens the existing damage adjustment for the linked inventory item. It shows the unit, available quantity and projected remainder. The ledger and permissions are unchanged. Frontend build, lint and ten tests passed, including a simulated adjustment with reserved stock. Native installers and device behavior remain unverified.
+
+## Compact Windows update 0.2.2
+
+Based on 0.2.1 with the same application identifier and database. The NSIS installer downloads the WebView2 bootstrapper only if needed. Windows verification pending.
