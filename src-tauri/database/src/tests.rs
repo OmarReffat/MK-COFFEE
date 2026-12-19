@@ -174,3 +174,53 @@ fn refuses_an_unrelated_sqlite_database_without_modifying_it() {
     assert_eq!(db.initialize(), Err(DatabaseError::UnsupportedFile));
     assert_eq!(fs::read(&db.path).unwrap(), original);
 }
+
+#[test]
+fn hotfix_reopens_original_phase_04_databases_and_preserves_records() {
+    for version in [6, 7, 8, 11, 13, 14] {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::new(dir.path().to_owned());
+        {
+            let mut conn = Connection::open(&db.path).unwrap();
+            conn.pragma_update(None, "application_id", APPLICATION_ID)
+                .unwrap();
+            migrate(&mut conn, &MIGRATIONS[..version]).unwrap();
+            conn.execute_batch(
+                "INSERT INTO products(id,name) VALUES ('00000000-0000-4000-8000-000000000010','Synthetic tea');
+                 INSERT INTO invoices(id,business_date,issued_at,currency,total_minor)
+                 VALUES ('00000000-0000-4000-8000-000000000011','2026-01-01','2026-01-01T00:00:00Z','EGP',4500);",
+            ).unwrap();
+        }
+        db.transaction(|tx| {
+            assert_eq!(tx.pragma_query_value(None,"user_version",|r| r.get::<_, usize>(0))?, MIGRATIONS.len());
+            assert_eq!(tx.query_row("SELECT name FROM products WHERE id='00000000-0000-4000-8000-000000000010'",[],|r| r.get::<_,String>(0))?, "Synthetic tea");
+            assert_eq!(tx.query_row("SELECT total_minor FROM invoices WHERE id='00000000-0000-4000-8000-000000000011'",[],|r| r.get::<_, i64>(0))?,4500);
+            Ok(())
+        }).unwrap();
+    }
+}
+
+#[test]
+fn rejects_divergent_candidate_without_modifying_database() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Database::new(dir.path().to_owned());
+    {
+        let mut conn = Connection::open(&db.path).unwrap();
+        conn.pragma_update(None, "application_id", APPLICATION_ID)
+            .unwrap();
+        migrate(&mut conn, &MIGRATIONS[..6]).unwrap();
+        conn.execute_batch("CREATE TABLE stock_units(id TEXT); PRAGMA user_version=8;")
+            .unwrap();
+    }
+    let original = fs::read(&db.path).unwrap();
+    assert_eq!(db.initialize(), Err(DatabaseError::IncompatibleSchema));
+    assert_eq!(fs::read(&db.path).unwrap(), original);
+    assert_eq!(
+        crate::auth::AuthError::from(DatabaseError::IncompatibleSchema),
+        crate::auth::AuthError::DatabaseIncompatible
+    );
+    assert_eq!(
+        crate::auth::AuthError::from(DatabaseError::FutureSchema),
+        crate::auth::AuthError::DatabaseNewer
+    );
+}
