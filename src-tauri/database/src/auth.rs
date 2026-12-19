@@ -15,6 +15,8 @@ use uuid::Uuid;
 #[serde(rename_all = "snake_case")]
 pub enum AuthError {
     DatabaseUnavailable,
+    DatabaseNewer,
+    DatabaseIncompatible,
     InvalidProfile,
     PasswordPolicy,
     PasswordMismatch,
@@ -58,8 +60,12 @@ pub enum AuthError {
 }
 
 impl From<DatabaseError> for AuthError {
-    fn from(_: DatabaseError) -> Self {
-        Self::DatabaseUnavailable
+    fn from(error: DatabaseError) -> Self {
+        match error {
+            DatabaseError::FutureSchema => Self::DatabaseNewer,
+            DatabaseError::IncompatibleSchema => Self::DatabaseIncompatible,
+            _ => Self::DatabaseUnavailable,
+        }
     }
 }
 
