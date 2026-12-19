@@ -26,7 +26,7 @@ let returnTo = '/'
 const roleNames = new Map<string, MessageKey>([['owner', 'owner'], ['manager', 'manager'], ['cashier', 'cashier'], ['inventory_clerk', 'inventoryClerk']])
 const authError = ref<MessageKey | null>(null)
 const messages = new Map<unknown, MessageKey>([
-  ['database_unavailable', 'databaseUnavailable'], ['invalid_profile', 'invalidProfile'],
+  ['database_unavailable', 'databaseUnavailable'], ['database_newer', 'databaseNewer'], ['database_incompatible', 'databaseIncompatible'], ['invalid_profile', 'invalidProfile'],
   ['password_policy', 'passwordPolicy'], ['password_mismatch', 'passwordMismatch'],
   ['setup_closed', 'setupClosed'], ['invalid_credentials', 'invalidCredentials'],
   ['try_later', 'tryLater'], ['locked', 'locked'],
