@@ -742,7 +742,7 @@ fn priced_invoice_extras_enforce_ten_units_and_restore_stock_once() {
 }
 
 #[test]
-fn waste_requires_owner_and_reason_and_cannot_consume_reserved_units() {
+fn waste_requires_inventory_adjust_and_reason_and_cannot_consume_reserved_units() {
     let (_directory, auth, password, category) = fixture();
     let id = item(&auth, "Waste sample", "each", 10);
     let drink = product(
@@ -764,7 +764,7 @@ fn waste_requires_owner_and_reason_and_cannot_consume_reserved_units() {
     })
     .unwrap();
     let operation = Uuid::new_v4().to_string();
-    let waste = |reason: &str, quantity| {
+    let waste = |operation: &str, reason: &str, quantity| {
         request(
             &auth,
             json!({
@@ -772,32 +772,56 @@ fn waste_requires_owner_and_reason_and_cannot_consume_reserved_units() {
             }),
         )
     };
-    assert!(matches!(waste(" ", 1), Err(AuthError::InvalidStock)));
     assert!(matches!(
-        waste("Expired goods", 5),
+        waste(&operation, " ", 1),
         Err(AuthError::InvalidStock)
     ));
-    auth.save_user(crate::auth::UserEdit {
-        id: None,
-        username: "manager",
-        display_name: "Sample manager",
-        roles: &["manager".into()],
-        active: true,
-        password: Some(&password),
-    })
-    .unwrap();
-    auth.logout().unwrap();
-    auth.login("manager", &password).unwrap();
     assert!(matches!(
-        waste("Expired goods", 2),
+        waste(&operation, "Expired goods", 5),
+        Err(AuthError::InvalidStock)
+    ));
+    for (username, role, display_name) in [
+        ("manager", "manager", "Sample manager"),
+        ("clerk", "inventory_clerk", "Sample clerk"),
+        ("cashier", "cashier", "Sample cashier"),
+    ] {
+        auth.save_user(crate::auth::UserEdit {
+            id: None,
+            username,
+            display_name,
+            roles: &[role.into()],
+            active: true,
+            password: Some(&password),
+        })
+        .unwrap();
+    }
+    auth.logout().unwrap();
+    auth.login("cashier", &password).unwrap();
+    assert!(matches!(
+        waste(&operation, "Expired goods", 2),
         Err(AuthError::Forbidden)
     ));
     auth.logout().unwrap();
-    auth.login("owner", &password).unwrap();
-    waste("Expired goods", 2).unwrap();
-    waste("Expired goods", 2).unwrap();
+    auth.login("manager", &password).unwrap();
+    waste(&operation, "Expired goods", 2).unwrap();
+    waste(&operation, "Expired goods", 2).unwrap();
     assert_eq!(stock(&auth, "Waste sample"), (8, 6));
     let moves = request(&auth, json!({"type":"movements","id":id})).unwrap();
     assert_eq!(moves[0]["kind"], "waste");
     assert_eq!(moves[0]["reason"], "Expired goods");
+    assert_eq!(moves[0]["actor"], "Sample manager");
+    auth.logout().unwrap();
+    auth.login("clerk", &password).unwrap();
+    waste(&Uuid::new_v4().to_string(), "Spilled", 1).unwrap();
+    assert_eq!(stock(&auth, "Waste sample"), (7, 6));
+    let moves = request(&auth, json!({"type":"movements","id":id})).unwrap();
+    assert_eq!(moves[0]["actor"], "Sample clerk");
+    auth.logout().unwrap();
+    auth.login("owner", &password).unwrap();
+    waste(&Uuid::new_v4().to_string(), "Owner waste", 1).unwrap();
+    assert!(matches!(
+        waste(&Uuid::new_v4().to_string(), "Excess", 1),
+        Err(AuthError::InvalidStock)
+    ));
+    assert_eq!(stock(&auth, "Waste sample"), (6, 6));
 }

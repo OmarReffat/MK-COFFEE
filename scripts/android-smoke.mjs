@@ -170,6 +170,31 @@ try {
   await evaluate("location.hash = '#/inventory'")
   await until(() => evaluate("Boolean(document.querySelector('main .table-grid'))"), 'the native inventory cards')
   capture('android-inventory')
+  await evaluate(`(() => {
+    const item = [...document.querySelectorAll('main .table-grid li')].find(row => row.textContent.includes('Synthetic bottles'))
+    const button = [...item.querySelectorAll('button')].find(button => button.textContent.trim() === 'تسجيل هالك')
+    button.scrollIntoView({block:'center'})
+    button.click()
+  })()`)
+  await until(() => evaluate("Boolean(document.querySelector('dialog[open][aria-label=\"تسجيل هالك\"]'))"), 'direct mobile waste dialog')
+  assert.equal(await evaluate("document.querySelector('dialog[open] select').value"), 'waste')
+  assert.equal(await evaluate("document.querySelector('dialog[open] input[type=number]').max"), '10')
+  capture('android-record-waste')
+  await evaluate(`(() => {
+    const dialog = document.querySelector('dialog[open]')
+    for (const [selector, value] of [['input[type=number]', '2'], ['input[maxlength="300"]', 'Synthetic Android waste']]) {
+      const input = dialog.querySelector(selector)
+      input.value = value
+      input.dispatchEvent(new Event('input', {bubbles:true}))
+    }
+    dialog.querySelector('form').requestSubmit()
+  })()`)
+  await until(() => evaluate("!document.querySelector('dialog[open]') && document.querySelector('main ol')?.textContent.includes('Synthetic Android waste')"), 'saved waste movement')
+  assert.equal(await evaluate(`(async () => {
+    const inventory = await window.__TAURI_INTERNALS__.invoke('shop_action', {request:{type:'inventory'}})
+    return inventory.items.find(row => row.name === 'Synthetic bottles').physical
+  })()`), 8)
+  assert.equal(await evaluate("document.documentElement.scrollWidth === innerWidth"), true)
   const demo = await evaluate(`window.__TAURI_INTERNALS__.invoke('demo_action', {load:true,password:${JSON.stringify(password)}})`)
   assert.equal(demo, true)
   await send('Page.reload', { ignoreCache: true })
