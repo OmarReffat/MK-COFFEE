@@ -24,9 +24,9 @@ const selected = ref<Item>()
 const moves = ref<Movement[]>()
 const editor = ref<HTMLDialogElement>()
 const adjustment = ref<HTMLDialogElement>()
+const adjustmentItem = ref<Item>()
 const edit = ref(blank())
 const extraEligible = computed(() => !(['g', 'ml'] as string[]).includes(edit.value.unit))
-const visibleKinds = computed(() => adjustmentKinds.filter(option => option !== 'waste' || allowed('cash.manage')))
 const amount = ref(0)
 const kind = ref<typeof adjustmentKinds[number]>('addition')
 const reason = ref('')
@@ -68,7 +68,9 @@ function saveItem() {
   if (extraPriceMinor === null) { error.value = 'invalidStock'; return }
   void run(() => shop<Inventory>({type: 'save_item', item: {...item, optionalExtra, extraPriceMinor}}), value => { data.value = value; editor.value?.close() })
 }
-function adjust(type: typeof adjustmentKinds[number] = 'addition') {
+function adjust(type: typeof adjustmentKinds[number] = 'addition', item = selected.value) {
+  if (!item || !allowed('inventory.adjust')) return
+  adjustmentItem.value = item
   amount.value = 0
   kind.value = type
   reason.value = ''
@@ -77,7 +79,7 @@ function adjust(type: typeof adjustmentKinds[number] = 'addition') {
   adjustment.value?.showModal()
 }
 async function saveAdjustment() {
-  const item = selected.value
+  const item = adjustmentItem.value
   if (!item) return
   let updated: Item | undefined
   await run(() => shop<Inventory>({type: 'adjust', id: item.id, operation, quantity: amount.value, kind: kind.value, reason: reason.value}), value => {
@@ -132,6 +134,7 @@ onMounted(load)
           <p class="text-sm font-bold" :class="status(row) === 'stockAvailable' ? 'text-mk-green' : 'text-mk-red'">{{ t(status(row)) }}</p>
           <ArchiveButton v-if="allowed('cash.manage')" :id="row.id" :name="displayName(row)" inventory @deleted="selected = undefined; load()" />
           <button v-if="allowed('inventory.adjust')" class="ui-button mt-2 px-3" @click="editItem(row)">{{ t('edit') }}</button>
+          <button v-if="allowed('inventory.adjust') && row.available > 0" type="button" class="ui-button mt-2 w-full px-3" :disabled="busy" @click="adjust('waste', row)">{{ t('recordWaste') }}</button>
         </li>
       </ul>
     </template>
@@ -140,7 +143,7 @@ onMounted(load)
         <h2 class="text-xl font-black">{{ displayName(selected) }} · {{ t('stockMovements') }}</h2>
         <div class="pos-tools">
           <button v-if="allowed('inventory.adjust')" type="button" class="ui-primary px-4" :disabled="busy" @click="adjust()">{{ t('stockManage') }}</button>
-          <button v-if="allowed('cash.manage') && selected.available > 0" type="button" class="ui-button px-4" :disabled="busy" @click="adjust('waste')">{{ t('recordWaste') }}</button>
+          <button v-if="allowed('inventory.adjust') && selected.available > 0" type="button" class="ui-button px-4" :disabled="busy" @click="adjust('waste')">{{ t('recordWaste') }}</button>
           <RouterLink v-if="allowed('purchases.manage')" :to="{ path: '/purchases', query: { item: selected.id } }" class="ui-button px-3">{{ t('newPurchase') }}</RouterLink>
         </div>
       </div>
@@ -179,12 +182,14 @@ onMounted(load)
         <div class="pos-tools"><button class="ui-primary px-4" :disabled="busy">{{ t('save') }}</button><button type="button" class="ui-button px-4" @click="editor?.close()">{{ t('dismiss') }}</button></div>
       </form>
     </dialog>
-    <dialog ref="adjustment" class="surface table-dialog" :aria-label="t('stockManage')">
+    <dialog ref="adjustment" class="surface table-dialog" :aria-label="t(kind === 'waste' ? 'recordWaste' : 'stockManage')">
       <form class="pos-form" @submit.prevent="saveAdjustment">
+        <h2 v-if="adjustmentItem" class="text-lg font-black">{{ displayName(adjustmentItem) }}</h2>
+        <p v-if="adjustmentItem">{{ t('stockAvailable') }}: {{ adjustmentItem.available }} {{ t(adjustmentItem.unit) }}</p>
         <label>{{ t('movementKind') }}<select v-model="kind" class="pos-input">
-          <option v-for="option in visibleKinds" :key="option" :value="option">{{ t(option) }}</option>
+          <option v-for="option in adjustmentKinds" :key="option" :value="option">{{ t(option) }}</option>
         </select></label>
-        <label>{{ t('quantity') }}<input v-model.number="amount" type="number" :min="kind === 'count' ? 0 : 1" :max="kind === 'waste' ? selected?.available : undefined" required class="pos-input" /></label>
+        <label>{{ t('quantity') }}<input v-model.number="amount" type="number" :min="kind === 'count' ? 0 : 1" :max="kind === 'waste' ? adjustmentItem?.available : undefined" required class="pos-input" /></label>
         <label>{{ t('stockReason') }}<input v-model="reason" required maxlength="300" class="pos-input" /></label>
         <p v-if="error" role="alert">{{ t(error) }}</p>
         <div class="pos-tools"><button class="ui-primary px-4" :disabled="busy">{{ t('save') }}</button><button type="button" class="ui-button px-4" @click="adjustment?.close()">{{ t('dismiss') }}</button></div>

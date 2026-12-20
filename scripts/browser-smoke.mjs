@@ -41,8 +41,10 @@ try {
       const parameters = new URL(globalThis.location.href).searchParams
       let state = parameters.get('auth') ?? 'authenticated'
       const cashier = parameters.get('role') === 'cashier'
-      const user = { id: 'fixture', username: 'tester', displayName: cashier ? 'موظف التجربة' : 'مالك التجربة' }
-      const permissions = cashier ? ['pos.sell', 'tables.manage', 'products.read', 'invoices.read'] : [
+      const clerk = parameters.get('role') === 'clerk'
+      const stockReader = parameters.get('role') === 'stock-reader'
+      const user = { id: 'fixture', username: 'tester', displayName: cashier || clerk || stockReader ? 'موظف التجربة' : 'مالك التجربة' }
+      const permissions = clerk ? ['inventory.read', 'inventory.adjust'] : stockReader ? ['inventory.read'] : cashier ? ['pos.sell', 'tables.manage', 'products.read', 'invoices.read'] : [
         'pos.sell', 'tables.manage', 'products.read', 'inventory.read', 'purchases.read',
         'expenses.read', 'reports.sales.read', 'settings.manage', 'backup.restore', 'tables.configure', 'invoices.read', 'pos.discount', 'pos.cancel', 'products.manage', 'inventory.adjust', 'demo.manage', 'invoices.admin', 'purchases.manage', 'expenses.manage', 'cash.manage', 'reports.profit.read',
       ]
@@ -58,6 +60,8 @@ try {
       products.push({id: 'fixture-beans', name: 'بن التجربة', translatedName: 'Synthetic beans', priceMinor: 80000, categoryId: 'synthetic', active: true, image: null, productType: 'weight', stock: fixtureBeans})
       const categories = [{ id: 'synthetic', name: 'مشروبات التجربة', active: true }]
       const issuedAt = '2026-01-01T00:00:00Z'
+      let physical = 2000
+      const movements = [{kind:'opening',quantity:2000,previous:0,resulting:2000,actor:user.displayName,reason:'رصيد افتتاحي',recordedAt:issuedAt,cost:null}]
       let order = null
       let invoice = null
       Object.defineProperty(globalThis, '__TAURI_INTERNALS__', {
@@ -79,15 +83,20 @@ try {
             if (command === 'shop_action') {
               const stock = { categories: [{ id: 'beans', name: 'البن', translated: 'Coffee beans', active: true }], items: [{
                 id: 'beans-stock', productId: 'fixture-beans', name: fixtureBeans.name, translated: 'Synthetic beans', unit: 'g',
-                categoryId: 'beans', physical: 2000, reserved: 250, available: 1750, minimum: 2000, notes: '', active: true, packageSize: 1000,
+                categoryId: 'beans', physical, reserved: 250, available: physical - 250, minimum: 2000, notes: '', active: true, packageSize: 1000,
                 averageCostMicro: 25000000, enabled: true, optionalExtra: false,
               }] }
               if (request.type === 'inventory') return stock
               if (request.type === 'search') return request.query === '1'
                 ? [{kind:'invoices',id:'1',name:'#1',date:null}] : []
-              if (request.type === 'movements') return [
-                {kind:'opening',quantity:2000,previous:0,resulting:2000,actor:user.displayName,reason:'رصيد افتتاحي',recordedAt:issuedAt,cost:null},
-              ]
+              if (request.type === 'movements') return movements
+              if (request.type === 'adjust' && request.kind === 'waste') {
+                if (!permissions.includes('inventory.adjust')) throw 'forbidden'
+                if (!request.reason.trim() || request.quantity <= 0 || request.quantity > physical - 250) throw 'invalid_stock'
+                movements.unshift({kind:'waste',quantity:-request.quantity,previous:physical,resulting:physical-request.quantity,actor:user.displayName,reason:request.reason,recordedAt:issuedAt,cost:request.quantity*25})
+                physical -= request.quantity
+                return { ...stock, items: stock.items.map(row => ({...row, physical, available: physical-250})) }
+              }
               if (request.type === 'archive') {
                 if (request.request.type === 'inspect') return []
                 if (request.request.type === 'list') return [{
@@ -374,6 +383,28 @@ try {
       await main.getByRole('button', { name: 'فتح التطبيق' }).click()
       await main.getByRole('heading', { name: 'المخزون' }).waitFor()
     }
+
+    await page.goto(origin + '/?role=stock-reader#/inventory')
+    await main.getByRole('button', {name:'بن التجربة',exact:true}).waitFor()
+    assert.equal(await main.getByRole('button', {name:'تسجيل هالك'}).count(), 0)
+    await page.goto(origin + '/?role=clerk#/inventory')
+    const wasteCard = main.locator('li').filter({has:main.getByRole('button', {name:'بن التجربة',exact:true})})
+    await wasteCard.getByRole('button', {name:'تسجيل هالك'}).click()
+    const wasteDialog = page.getByRole('dialog', {name:'تسجيل هالك'})
+    await wasteDialog.getByRole('heading', {name:'بن التجربة'}).waitFor()
+    assert.equal(await wasteDialog.getByRole('combobox').inputValue(), 'waste')
+    const wasteQuantity = wasteDialog.getByRole('spinbutton')
+    await wasteQuantity.fill('1751')
+    assert.equal(await wasteQuantity.evaluate(input => input.validity.rangeOverflow), true)
+    await wasteQuantity.fill('10')
+    const wasteReason = wasteDialog.getByRole('textbox')
+    assert.equal(await wasteReason.evaluate(input => input.validity.valueMissing), true)
+    await wasteReason.fill('Synthetic waste')
+    await wasteDialog.getByRole('button', {name:'حفظ'}).click()
+    await wasteDialog.waitFor({state:'hidden'})
+    await main.getByText('Synthetic waste', {exact:false}).waitFor()
+    await wasteCard.getByText('1740', {exact:false}).waitFor()
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
 
     await page.goto(origin + '/?role=cashier#/pos')
     await main.getByRole('button', { name: /قهوة التجربة/ }).click()

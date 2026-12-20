@@ -346,7 +346,7 @@ const ar = {
   count: "جرد المخزون",
   adjustment: "تصحيح الجرد",
   damage: "تالف",
-  waste: "هدر",
+  waste: "هالك",
   expired: "منتهي الصلاحية",
   purchase: "شراء",
   purchase_reversal: "عكس شراء",

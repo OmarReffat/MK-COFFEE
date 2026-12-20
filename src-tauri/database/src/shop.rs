@@ -301,9 +301,6 @@ fn adjustment(
     amount: i64,
     reason: &str,
 ) -> Reply {
-    if matches!(kind, Adjustment::Waste) && !monthly::owner(tx, actor)? {
-        return Ok(Err(AuthError::Forbidden));
-    }
     let reason = reason.trim();
     if Uuid::parse_str(operation).is_err()
         || reason.is_empty()

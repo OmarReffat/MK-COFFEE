@@ -1989,7 +1989,7 @@ dependencies = [
 
 [[package]]
 name = "mk-coffee"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "mk-coffee-database",
  "serde",
