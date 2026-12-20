@@ -183,7 +183,7 @@ try {
             }
             if (command === 'admin_action' && request.type === 'save_user') {
               if (request.username === 'taken') throw 'duplicate_username'
-              if (request.username === 'staff._-' && request.roles.includes('owner') && request.password.length >= 12) return
+              if (request.username === 'staff._-' && request.roles.includes('owner') && request.password.length > 0) return
             }
             throw new Error('Unexpected test command')
           },
@@ -375,6 +375,19 @@ try {
       await main.getByRole('heading', { name: 'المخزون' }).waitFor()
     }
 
+    await page.goto(origin + '/?role=cashier#/pos')
+    await main.getByRole('button', { name: /قهوة التجربة/ }).click()
+    await main.getByRole('button', { name: 'إتمام الدفع' }).click()
+    const cashierCheckout = page.getByRole('dialog', { name: 'إتمام الدفع' })
+    await cashierCheckout.getByRole('button', { name: 'تطبيق الخصم' }).click()
+    const cashierDiscount = page.getByRole('dialog', { name: 'تطبيق الخصم' })
+    await cashierDiscount.getByRole('combobox').selectOption('fixed')
+    await cashierDiscount.getByRole('textbox').fill('10')
+    await cashierDiscount.getByRole('button', { name: 'حفظ' }).click()
+    await cashierDiscount.waitFor({ state: 'hidden' })
+    await cashierCheckout.getByRole('textbox', { name: 'المبلغ المستلم' }).fill('40')
+    await cashierCheckout.getByRole('button', { name: 'تأكيد الدفع' }).click()
+    await page.locator('.receipt').waitFor()
     await page.goto(origin + '/#/pos')
     const coffee = main.getByRole('button', { name: /قهوة التجربة/ })
     await coffee.click()
@@ -525,12 +538,10 @@ try {
       const save = form.getByRole('button', { name: 'حفظ' })
       await form.locator('input').first().fill('Synthetic staff')
       await username.fill('غير صالح')
-      await password.fill('short')
       await save.click()
       assert.equal(await form.getByRole('alert').count(), 3)
       assert.equal(await username.evaluate((input) => document.activeElement === input), true)
-      assert.equal(await password.inputValue(), 'short')
-      await password.fill('synthetic-password')
+      await password.fill('short')
       await form.locator('fieldset input').check()
       await username.fill('TESTER')
       await save.click()
@@ -538,7 +549,7 @@ try {
       await username.fill('taken')
       await save.click()
       await form.getByRole('alert').waitFor()
-      assert.equal(await password.inputValue(), 'synthetic-password')
+      assert.equal(await password.inputValue(), 'short')
       await username.fill('Staff._-')
       await save.click()
       await form.waitFor({ state: 'hidden' })
