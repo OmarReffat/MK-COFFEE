@@ -909,9 +909,12 @@ mod permissions_tests {
                     password: Some(&reset_password),
                 })
                 .unwrap();
-            assert_eq!(employee.status(false), Ok(Status::Locked));
             assert!(matches!(
-                employee.login(role, &reset_password),
+                employee.status(false),
+                Ok(Status::ScreenLocked { .. })
+            ));
+            assert!(matches!(
+                employee.unlock(&reset_password),
                 Ok(Status::Authenticated { .. })
             ));
             owner
