@@ -1125,7 +1125,6 @@ impl Auth {
     pub fn pos_action(&self, action: PosAction) -> Result<PosResponse, AuthError> {
         let required: &[&str] = match action {
             PosAction::Invoices { .. } | PosAction::Invoice { .. } => &["invoices.read"],
-            PosAction::Discount { .. } => &["pos.sell", "pos.discount"],
             PosAction::Cancel { .. } => &["pos.sell", "pos.cancel"],
             _ => &["pos.sell"],
         };
@@ -1547,6 +1546,15 @@ mod tests {
             }),
             Err(AuthError::Forbidden)
         ));
+        assert!(matches!(
+            member.pos_action(PosAction::Discount {
+                id: id.clone(),
+                revision: 0,
+                kind: DiscountKind::Fixed,
+                value: 1,
+            }),
+            Err(AuthError::Forbidden)
+        ));
         member.logout().unwrap();
         member.login("cashier", &password).unwrap();
         assert!(member
@@ -1561,15 +1569,6 @@ mod tests {
         ));
         let order = line(&member, &id, None, 0, &product, 1).unwrap();
         assert!(matches!(
-            member.pos_action(PosAction::Discount {
-                id: id.clone(),
-                revision: order.revision,
-                kind: DiscountKind::Percent,
-                value: 5_000
-            }),
-            Err(AuthError::Forbidden)
-        ));
-        assert!(matches!(
             member.pos_action(PosAction::Cancel {
                 id: id.clone(),
                 revision: order.revision,
@@ -1578,13 +1577,14 @@ mod tests {
             Err(AuthError::Forbidden)
         ));
         let order = order_response(
-            auth.pos_action(PosAction::Discount {
-                id: id.clone(),
-                revision: order.revision,
-                kind: DiscountKind::Percent,
-                value: 5_000,
-            })
-            .unwrap(),
+            member
+                .pos_action(PosAction::Discount {
+                    id: id.clone(),
+                    revision: order.revision,
+                    kind: DiscountKind::Percent,
+                    value: 5_000,
+                })
+                .unwrap(),
         );
         assert_eq!(order.totals.discount_minor, 51);
         assert!(line_amount(9999, MAX_MINOR, "unit").is_err());

@@ -86,7 +86,7 @@ function submitUser() {
     errors.username = 'duplicateUsername'
   }
   if (!roles.value.length) errors.roles = 'rolesRequired'
-  if ((!id.value || password.value) && ([...password.value].length < 12 || new TextEncoder().encode(password.value).length > 256)) {
+  if ((!id.value && !password.value) || new TextEncoder().encode(password.value).length > 256) {
     errors.password = 'passwordPolicy'
   }
   fieldErrors.value = errors

@@ -424,7 +424,7 @@ fn normalize_username(username: &str) -> Option<String> {
 }
 
 fn validate_new_password(password: &str, confirmation: &str) -> Result<()> {
-    if password.len() > 256 || password.chars().count() < 12 {
+    if password.len() > 256 || password.is_empty() {
         return Err(AuthError::PasswordPolicy);
     }
     if password != confirmation {
@@ -483,10 +483,14 @@ mod tests {
     fn transactional_setup_login_change_and_restart() {
         let dir = tempfile::tempdir().unwrap();
         let db = Arc::new(Database::new(dir.path().to_owned()));
-        let original = uuid();
-        let updated = uuid();
+        let original = uuid()[..1].to_owned();
+        let updated = uuid()[..6].to_owned();
         let auth = Auth::new(db.clone());
         assert_eq!(auth.status(false), Ok(Status::Setup));
+        assert_eq!(
+            auth.setup("Test Owner", "owner", "", ""),
+            Err(AuthError::PasswordPolicy)
+        );
         assert_eq!(
             auth.setup("Test Owner", "owner", &original, &updated),
             Err(AuthError::PasswordMismatch)
@@ -503,7 +507,7 @@ mod tests {
             let stored: String =
                 tx.query_row("SELECT password_hash FROM users", [], |row| row.get(0))?;
             assert!(stored.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"));
-            assert!(!stored.contains(&original));
+            assert_ne!(stored, original);
             Ok(())
         })
         .unwrap();
@@ -854,6 +858,7 @@ mod permissions_tests {
             Err(AuthError::LastOwner)
         );
 
+        let employee_password = uuid()[..3].to_owned();
         for (role, present, absent) in [
             ("manager", "inventory.adjust", "backup.restore"),
             ("cashier", "pos.sell", "reports.profit.read"),
@@ -867,12 +872,12 @@ mod permissions_tests {
                     display_name: role,
                     roles: &roles,
                     active: true,
-                    password: Some(&password),
+                    password: Some(&employee_password),
                 })
                 .unwrap();
             let employee = Auth::new(db.clone());
             let Status::Authenticated { user, permissions } =
-                employee.login(role, &password).unwrap()
+                employee.login(role, &employee_password).unwrap()
             else {
                 panic!("expected employee");
             };
@@ -893,6 +898,25 @@ mod permissions_tests {
                 }),
                 Err(AuthError::Forbidden)
             );
+            let reset_password = uuid()[..5].to_owned();
+            owner
+                .save_user(UserEdit {
+                    id: Some(&user.id),
+                    username: role,
+                    display_name: role,
+                    roles: &roles,
+                    active: true,
+                    password: Some(&reset_password),
+                })
+                .unwrap();
+            assert!(matches!(
+                employee.status(false),
+                Ok(Status::ScreenLocked { .. })
+            ));
+            assert!(matches!(
+                employee.unlock(&reset_password),
+                Ok(Status::Authenticated { .. })
+            ));
             owner
                 .save_user(UserEdit {
                     id: Some(&user.id),
