@@ -346,7 +346,7 @@ onMounted(load)
           </div>
           <OrderTotals :totals="current.totals" />
           <div class="pos-tools">
-            <button v-if="allowed('pos.discount')" class="ui-button px-3" type="button" :disabled="busy" @click="openDiscount">{{ t('applyDiscount') }}</button>
+            <button v-if="allowed('pos.sell')" class="ui-button px-3" type="button" :disabled="busy" @click="openDiscount">{{ t('applyDiscount') }}</button>
             <button v-if="allowed('pos.cancel')" class="ui-button px-3 text-mk-red" type="button" :disabled="busy" @click="openCancel">{{ t('cancelOrder') }}</button>
           </div>
           <div class="pos-tools">
@@ -408,6 +408,7 @@ onMounted(load)
       <form v-if="current" class="pos-form" @submit.prevent="complete">
         <h2 id="checkout-title" class="text-xl font-black">{{ t('checkout') }}</h2>
         <OrderTotals v-if="method !== 'monthly'" :totals="current.totals" />
+        <button v-if="method !== 'monthly' && allowed('pos.sell')" type="button" class="ui-button px-3" :disabled="busy" @click="openDiscount">{{ t('applyDiscount') }}</button>
         <label class="grid gap-1 font-bold">{{ t('paymentMethod') }}
           <select v-model="method" class="pos-input" :disabled="busy" @change="quote"><option v-for="entry in methods" :key="entry" :value="entry">{{ t(entry) }}</option><option v-if="monthlyUsers.length" value="monthly">{{ t('monthly') }}</option></select>
         </label>
