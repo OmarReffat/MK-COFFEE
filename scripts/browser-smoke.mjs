@@ -388,7 +388,7 @@ try {
     await main.getByRole('button', {name:'بن التجربة',exact:true}).waitFor()
     assert.equal(await main.getByRole('button', {name:'تسجيل هالك'}).count(), 0)
     await page.goto(origin + '/?role=clerk#/inventory')
-    const wasteCard = main.locator('li').filter({has:main.getByRole('button', {name:'بن التجربة',exact:true})})
+    const wasteCard = main.locator('li').filter({has:page.getByRole('button', {name:'بن التجربة',exact:true})})
     await wasteCard.getByRole('button', {name:'تسجيل هالك'}).click()
     const wasteDialog = page.getByRole('dialog', {name:'تسجيل هالك'})
     await wasteDialog.getByRole('heading', {name:'بن التجربة'}).waitFor()
